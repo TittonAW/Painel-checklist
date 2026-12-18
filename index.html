@@ -731,6 +731,26 @@ body.aba-quartos main{ max-width:1900px; }
 .rec-botoes .chip-acao{ font-size:11.5px; }
 .rec-botoes .rec-ok{ border-color:var(--primary, #5A8C80); color:var(--primary, #5A8C80); font-weight:500; }
 .grupo-label.grupo-sofitel{ color:#6B3FA0; }
+.grupo-label.grupo-alba{ color:#2F6F73; }
+.stat.alba-fora{ background:#EEF6F6; border-color:#D3E8E8; } .stat.alba-fora .valor{ color:#2F6F73; }
+.evo-nota-alba{ font-size:12px; color:#2F6F73; background:#EEF6F6; border:1px solid #D3E8E8; border-radius:8px; padding:6px 10px; margin:0 0 8px; }
+#card-alba .alba-sit{ font-size:12.5px; color:var(--muted); margin-top:8px; }
+#card-alba .alba-nums{ display:flex; flex-wrap:wrap; gap:8px 18px; margin-top:10px; font-size:13px; color:var(--ink-2, #3F444D); }
+#card-alba .alba-nums b{ font-size:18px; font-weight:600; color:var(--ink, #13151A); margin-right:4px; }
+#card-alba .alba-nums .alba-fora b{ color:#2F6F73; }
+#card-alba .alba-previa{ margin-top:14px; padding:12px 14px; border:1px solid #D3E8E8; background:#F6FBFB; border-radius:10px; }
+#card-alba .alba-prev-tit{ font-size:13px; font-weight:600; color:#2F6F73; }
+#card-alba .alba-tab-w{ overflow-x:auto; margin-top:10px; }
+#card-alba .alba-tab{ width:100%; min-width:0; border-collapse:collapse; font-size:12.5px; }
+#card-alba .alba-tab th, #card-alba .alba-tab td{ padding:4px 8px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
+#card-alba .alba-tab th:first-child, #card-alba .alba-tab td:first-child{ text-align:left; }
+#card-alba .alba-nao{ margin-top:8px; font-size:12.5px; color:var(--muted); }
+#card-alba .alba-fora-obra{ margin-top:12px; padding-top:10px; border-top:1px dashed #D3E8E8; }
+#card-alba .alba-prev-sub{ font-size:12.5px; font-weight:600; color:var(--ink-2, #3F444D); margin-bottom:6px; }
+#card-alba .alba-linha-obra{ display:flex; justify-content:space-between; align-items:center; gap:8px 12px; flex-wrap:wrap; font-size:13px; padding:4px 0; }
+#card-alba .alba-linha-obra b{ font-weight:600; }
+#card-alba .alba-conferir b{ color:#9A6A1E; }
+#card-alba .alba-nao div{ margin-top:6px; line-height:1.6; word-break:break-word; }
 .mini-stat.novos-s .mini-rotulo, .mini-stat.novos-s .mini-valor{ color:#6B3FA0; }
 .mini-stat .mini-valor, .mini-stat .mini-rotulo{ white-space:nowrap; }
 .mini-stat{ width:32px; flex:none; }                         /* até 4 dígitos (AW, IAC, Total) */
@@ -1443,6 +1463,7 @@ html.modo-ff #btn-chat, html.modo-ff #painel-chat, html.modo-ff #barra-voltar, h
         <option value="emAberto">Em aberto</option>
         <option value="awExec">Executado AW</option>
         <option value="iacOk">Validado gestão AW</option>
+        <option value="albaFalta" data-alba hidden disabled>Lista Alba: falta fazer</option>
       </select>
       <button class="btn fantasma" id="btn-limpar-filtro-quartos">Limpar filtros</button>
       <button class="btn fantasma" id="btn-filtro-multi-q" type="button" title="Vários andares e várias situações ao mesmo tempo">Filtrar seleção</button>
@@ -1502,6 +1523,9 @@ html.modo-ff #btn-chat, html.modo-ff #painel-chat, html.modo-ff #barra-voltar, h
         <option value="naoBaixadoSof">Sofitel não aceitou</option>
         <option value="naFaltaSof">Sofitel não aceitou: falta analisar</option>
         <option value="naCobrarSof">Sofitel não aceitou: cobrar Sofitel</option>
+        <option value="albaFalta" data-alba hidden disabled>Lista Alba: falta fazer</option>
+        <option value="albaExec" data-alba hidden disabled>Lista Alba: já executado AW</option>
+        <option value="albaFora" data-alba hidden disabled>Aceito pela Alba (fora da lista)</option>
       </select>
       <select id="filtro-item-programacao">
         <option value="">Toda a programação</option>
@@ -1681,6 +1705,7 @@ html.modo-ff #btn-chat, html.modo-ff #painel-chat, html.modo-ff #barra-voltar, h
       <input type="file" id="input-arquivos" accept=".xlsx,.pdf,.zip" multiple class="oculto">
       <div id="preview-envio" style="margin-top:16px;"></div>
     </div>
+    <div class="card card-pad oculto" id="card-alba" style="margin-top:16px;"></div>
     <div class="card card-pad oculto" id="lista-pins" style="margin-top:16px;"></div>
     <div class="card card-pad oculto" id="lista-excluidos" style="margin-top:16px;">
     </div>
@@ -1966,7 +1991,7 @@ async function contarDocsNoBanco(colMapeada){
    (ao abrir, ao voltar pra tela e a cada 5 min) e, se mudou, recarrega sozinho num momento
    seguro — ninguém precisa de Ctrl+Shift+R nem reinstalar o app. O nome da pessoa fica
    guardado no aparelho e não se perde na atualização. */
-const VERSAO_APP = '2026-11-25.356';
+const VERSAO_APP = '2026-12-18.358';
 /* MODO DE TESTE: abrir o endereço com ?teste=1 no final. Tudo que o painel lê e grava vai
    para coleções separadas ("teste_…") no mesmo banco — a equipe, no endereço normal, não vê
    nada. Os dados de teste são uma cópia da obra feita por um comando no Supabase. */
@@ -2506,9 +2531,11 @@ function lerArquivos(fileList){
           if (r.erro) erros.push(r.erro); else resultados.push(r);
         } else {
           const buf = await file.arrayBuffer();
-          let ehFF = false;
-          if (!OBRA && ffArquivoPareceHospedes(file.name)){ try{ ehFF = ffEhPlanilhaHospedes(XLSX.read(new Uint8Array(buf.slice(0)), { type:'array' })); }catch(e){} }
-          if (ehFF){ await ffImportarBuffer(buf, file.name); }
+          let ehFF = false, ehAlba = false;
+          try{ ehAlba = albaEhLista(XLSX.read(new Uint8Array(buf.slice(0)), { type:'array', sheetRows: 10 })); }catch(e){}
+          if (!ehAlba && !OBRA && ffArquivoPareceHospedes(file.name)){ try{ ehFF = ffEhPlanilhaHospedes(XLSX.read(new Uint8Array(buf.slice(0)), { type:'array' })); }catch(e){} }
+          if (ehAlba){ if (ehFundador()) await albaAbrirPrevia(buf, file.name); else erros.push('"' + file.name + '": esta é a lista final da Alba. Só o Fundador aplica, no cartão "Lista final da Alba".'); }
+          else if (ehFF){ await ffImportarBuffer(buf, file.name); }
           else {
             const r = ajustarRevisaoPeloNome(await processarBytesXlsx(buf, file.name), file.name);
             if (r.erro){
@@ -4412,6 +4439,7 @@ const CHAVE_VISUALIZADOR = 'obra_so_visualizar' + (OBRA ? '__' + OBRA : '');
 function modoVisualizador(){ try{ return !usuarioAtual && localStorage.getItem(CHAVE_VISUALIZADOR) === '1'; }catch(e){ return false; } }
 function renderUsuarioTopo(){
   try{ atualizarBotaoTirarLote(); renderListaExcluidos(); renderListaPins(); }catch(e){}
+  try{ renderCardAlba(); }catch(e){}
   const eraNaoAdmin = document.body.classList.contains('nao-admin');
   document.body.classList.toggle('nao-admin', !ehAdminAtual());
   document.body.classList.toggle('nao-aprovador', !ehAprovadorAtual());
@@ -4587,9 +4615,9 @@ async function exportarDadosObra(btn){
 
     // ---- itens: os que estão na planilha agora + os que a IAC já tirou ----
     const info = new Map(), linhasItens = [];
-    itensRevisaoAtual.forEach((it) => {
+    itensRevisaoAtual.concat(itensAceitosAlba).forEach((it) => {
       const ac = acompanhamento[it.id] || {}, verde = it.status !== 'VM' && it.status !== 'AM', dentro = contaNoTotal(it);
-      const sit = !dentro ? 'Novo (fora do total, a avaliar)' : verde ? 'Verde na planilha (IAC aceitou)' : ac.iacOkEm ? 'Validado pela gestão AW' : baixaDaAW(it) ? 'Executado AW' : 'Em aberto';
+      const sit = aceitoPelaAlba(it) ? 'Aceito pela Alba (fora da lista)' : (naListaAlba(it) ? 'Lista Alba · ' : '') + (!dentro ? 'Novo (fora do total, a avaliar)' : verde ? 'Verde na planilha (IAC aceitou)' : ac.iacOkEm ? 'Validado pela gestão AW' : baixaDaAW(it) ? 'Executado AW' : 'Em aberto');
       const r = { item: String(it.id), andar: it.andar, ambiente: amb(it.tipo, it.quarto), disc: disciplinaEfetiva(it) || '', forn: fornecedorEfetivo(it) || '', orig: ORIG[origemDoItem(it)] || origemDoItem(it) };
       info.set(String(it.id), r);
       linhasItens.push([r.item, it.andar, r.ambiente, r.disc, r.forn, r.orig, it.statusOriginal || it.status || '', sit, dentro ? 'sim' : 'não',
@@ -6382,10 +6410,11 @@ async function renderResumoGeral(recarregarHistorico){
   const somaUni = andaresUni.reduce((s, a) => { const v = totalDoAndarUniverso(a); return v == null ? s : s + v; }, 0);
   const temUni = andaresUni.some((a) => totalDoAndarUniverso(a) != null);
   const metAmb = metricasDeTodosAmbientes();
-  const totalObra = temUni ? somaMetricas(metAmb, 'total') : (c.total + vdNaPlanilha + sairam);
+  const totalObra = temUni ? somaMetricas(metAmb, 'total') : (c.total + vdNaPlanilha + sairam + itensAceitosAlba.length);
+  const albaObra = temUni ? somaMetricas(metAmb, 'alba') : itensAceitosAlba.length, escopoObra = Math.max(0, totalObra - albaObra); // o que a Alba aceitou sai da base dos percentuais
   setTimeout(() => { try{ window.__resumoObra = { total: totalObra, aberto: emAberto, aw: (typeof awObra !== 'undefined' ? awObra : 0), iac: vdHistorico, novos: novosEmAberto }; }catch(e){} }, 0);  // desde o início: não diminui quando a IAC aceita
-  const totalItens = totalObra || 1;
-  const pctExec = Math.round((totalObra - emAbertoTodos) / totalItens * 100);
+  const totalItens = escopoObra || 1;
+  const pctExec = Math.round((escopoObra - emAbertoTodos) / totalItens * 100);
   vdHistorico = temUni ? somaMetricas(metAmb, 'iac') : (sairam + vdNaPlanilha);            // IAC: o que ela tirou ou marcou verde
   const saidosObra = Math.max(0, vdHistorico - vdNaPlanilha);
   const awObra = temUni ? somaMetricas(metAmb, 'aw') : (itensConta.filter(baixaDaAW).length + sairam + vdNaPlanilha);
@@ -6405,6 +6434,14 @@ async function renderResumoGeral(recarregarHistorico){
     '</div>' +
     // UM bloco só, sem repetir número: cada informação aparece uma vez, sempre na situação ATUAL
     // na ordem do fluxo: aberto → AW executou → aguarda IAC → (reabre = reincidência)
+    (() => { const ra = resumoAlba(); if (!ra) return '';
+      const n = (v) => Number(v || 0).toLocaleString('pt-BR'), dia = new Date(ra.em).toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit' });
+      return '<div class="grupo-label grupo-alba">Lista final da Alba · ' + dia + '</div><div class="resumo-grid" style="margin-bottom:22px;">' +
+        '<div class="stat"><div class="valor">'+n(ra.naLista)+'</div><div class="rotulo">Lista da Alba</div><div class="pct-sub">o que a Alba diz que tem que fazer nesta obra</div></div>' +
+        '<div class="stat am clicavel" data-ir="itens-fluxo" data-fluxo="albaFalta"><div class="valor">'+n(ra.falta)+'</div><div class="rotulo">Alba · falta fazer</div><div class="pct-sub">em aberto aqui e na lista: o foco</div></div>' +
+        '<div class="stat aw clicavel" data-ir="itens-fluxo" data-fluxo="albaExec"><div class="valor">'+n(ra.exec)+'</div><div class="rotulo">Alba · já executado AW</div><div class="pct-sub">na lista, com baixa da AW</div></div>' +
+        '<div class="stat alba-fora clicavel" data-ir="itens-fluxo" data-fluxo="albaFora"><div class="valor">'+n(ra.fora)+'</div><div class="rotulo">Aceito pela Alba</div><div class="pct-sub">fora da lista: saiu do em aberto</div></div>' +
+      '</div>'; })() +
     '<div class="grupo-label">Andamento dos itens</div>' +
     '<div class="resumo-grid">' +
       (() => { const c = contarPorOrigem(itensConta);
@@ -6628,6 +6665,7 @@ function novoDeRevisaoAnterior(it){
   return !!(i && i.rev && novosAvaliacaoDesde && Number(i.rev) < novosAvaliacaoDesde);
 }
 function novoAAvaliar(it){
+  if (naListaAlba(it)) return false;
   const ac = acompanhamento[it.id];
   return !!infoItemNovo(it) && !novoDeRevisaoAnterior(it) && estaEmAberto(it) && !(ac && (ac.novoAceitoEm || ac.novoContestadoEm));
 }
@@ -6699,6 +6737,7 @@ async function decidirConferencia(ids, confirmar){ // a conferência é feita pe
   return feitos;
 }
 function novoForaDoAberto(it){
+  if (naListaAlba(it)) return false;
   const ac = acompanhamento[it.id];
   if (ac && ac.novoContestadoEm && infoItemNovo(it) && estaEmAberto(it)) return true; // "IAC precisa corrigir" fica fora
   return !!infoItemNovo(it) && !novoDeRevisaoAnterior(it) && estaEmAberto(it) && !(ac && ac.novoAceitoEm);
@@ -6847,18 +6886,251 @@ async function carregarHistResolvidos(forcar){
    O total não diminui quando a IAC aceita: o item sai do "em aberto" e entra no "concluído".
    Conta só o que saiu até a revisão selecionada, e ignora: item que voltou pra planilha, e troca de
    número (mesma descrição, mesmo ambiente, número novo). */
+/* ===================== CORTE DA ALBA (lista final do cliente) =====================
+   A Alba Hotelaria (cliente) filtrou o relatório da IAC e mandou a lista do que ainda tem que ser
+   feito. Da planilha dela o app lê SÓ o número do item; foto, descrição, quarto e fornecedor vêm da
+   revisão que já está no app. O corte é gravado UMA vez, pelo Fundador (config "corte_alba": a lista
+   de números, os itens que ficaram fora, a data e a revisão) e tudo é calculado a partir dele —
+   nenhum item é regravado. A partir da revisão do corte:
+   - item pendente (AM/VM) que NÃO está na lista → "Aceito pela Alba": sai da lista ativa e de todas
+     as contas de em aberto, fornecedores e previsão (o total da obra não diminui);
+   - item que está na lista → segue normal: "Alba · falta fazer" (em aberto) ou
+     "Alba · já executado AW" (a baixa continua valendo);
+   - item incluído no app pela AW e item que entrar em revisão depois do corte seguem o fluxo normal.
+   Desfazer o corte devolve tudo como era. */
+let corteAlba;                 // undefined = ainda não lido · null = sem corte
+let corteAlbaMarca = null;     // marca pequena: só relê o corte (grande) quando ela muda
+let itensAceitosAlba = [];     // itens que ficaram fora da lista (só valem na revisão do corte em diante)
+let albaPorLocal = new Map();  // ambiente → quantos aceitos pela Alba (para as contas por quarto/área)
+async function carregarCorteAlba(){
+  let marca = null;
+  try{ marca = await store.getDoc('config', 'corte_alba_marca'); }catch(e){ return corteAlba || null; }
+  const m = marca && marca.em ? String(marca.em) : '';
+  if (corteAlba !== undefined && m === (corteAlbaMarca || '')) return corteAlba;
+  corteAlbaMarca = m;
+  if (!m || (marca && marca.ativo === false)){ corteAlba = null; return null; }
+  try{
+    const d = await store.getDoc('config', 'corte_alba');
+    corteAlba = (d && d.ativo !== false && Array.isArray(d.lista)) ? Object.assign({}, d, { _lista: new Set(d.lista.map(String)), _fora: new Set((d.foraIds || []).map(String)) }) : null;
+  }catch(e){ corteAlba = null; }
+  return corteAlba;
+}
+function corteAlbaVale(){ return !!(corteAlba && revisaoSelecionada && Number(revisaoSelecionada) >= Number(corteAlba.rev || 0)); }
+function numeroDoItem(it){ return String(it.idPlanilha || it.id); }
+function naListaAlba(it){ return corteAlbaVale() && it.origem !== 'AW' && corteAlba._lista.has(numeroDoItem(it)); }
+function aceitoPelaAlba(it){ return corteAlbaVale() && corteAlba._fora.has(String(it.id)); }
+function pendenteNaIac(it){ return it.status === 'AM' || it.status === 'VM'; }
+function aplicarCorteAlba(){
+  itensAceitosAlba = []; albaPorLocal = new Map();
+  if (!corteAlbaVale()) return;
+  const ficam = [];
+  itensRevisaoAtual.forEach((it) => {
+    if (corteAlba._fora.has(String(it.id))){
+      itensAceitosAlba.push(it);
+      if (contaNoTotal(it)){ const k = chaveUniverso(it.andar, it.tipo, it.quarto); albaPorLocal.set(k, (albaPorLocal.get(k) || 0) + 1); }
+    } else ficam.push(it);
+  });
+  itensRevisaoAtual = ficam;
+}
+function resumoAlba(){
+  if (!corteAlbaVale()) return null;
+  const naLista = itensRevisaoAtual.filter(naListaAlba);
+  const falta = naLista.filter((it) => pendenteNaIac(it) && estaEmAberto(it)).length;
+  const numerosDaObra = new Set(naLista.map(numeroDoItem));
+  return { naLista: naLista.length, falta, exec: naLista.length - falta, fora: itensAceitosAlba.length,
+    numerosLista: corteAlba.lista.length, numerosObra: numerosDaObra.size, em: corteAlba.em, por: corteAlba.por, rev: corteAlba.rev };
+}
+/* ---------- leitura da planilha da Alba: só o número do item ---------- */
+function albaEhLista(wb){
+  try{
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const aoa = XLSX.utils.sheet_to_json(ws, { header:1, defval:'', raw:false });
+    for (let i = 0; i < Math.min(8, aoa.length); i++){
+      const r = (aoa[i] || []).map((c) => String(c).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim());
+      if (r.indexOf('item') !== -1 && r.some((c) => /pagina do relatorio/.test(c))) return true;
+    }
+  }catch(e){}
+  return false;
+}
+function albaLerNumeros(wb){
+  const numeros = new Set(), info = new Map();
+  wb.SheetNames.forEach((nome) => {
+    const aoa = XLSX.utils.sheet_to_json(wb.Sheets[nome], { header:1, defval:'', raw:false });
+    let h = -1, col = -1, cPag = -1, cDesc = -1;
+    for (let i = 0; i < Math.min(8, aoa.length); i++){
+      const r = (aoa[i] || []).map((c) => String(c).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim());
+      const k = r.indexOf('item'); if (k !== -1){ h = i; col = k; cPag = r.findIndex((c) => /pagina/.test(c)); cDesc = r.findIndex((c) => /descri/.test(c)); break; }
+    }
+    if (h < 0) return;
+    for (let i = h + 1; i < aoa.length; i++){
+      const lin = aoa[i] || [], v = String(lin[col] || '').trim();
+      if (/^\d{1,3}(\.\d+)+$/.test(v)){ numeros.add(v); if (!info.has(v)) info.set(v, { pag: cPag >= 0 ? String(lin[cPag] || '') : '', desc: cDesc >= 0 ? String(lin[cDesc] || '').replace(/\s+/g, ' ').trim() : '' }); }
+    }
+  });
+  numeros.info = info;
+  return numeros;
+}
+/* os números da lista que não são desta obra: são da outra obra (Quartos ↔ Predial) ou de nenhuma.
+   Lê o "universo" da outra obra (todo item que já apareceu lá) — só leitura. */
+function albaOutraObra(){ return OBRA === 'areas-comuns' ? { slug:'', nome:'Quartos' } : { slug:'areas-comuns', nome:'Predial (Áreas comuns)' }; }
+async function albaLerDocDeOutraObra(slug, col, id){
+  const c = (MODO_TESTE ? 'teste_' : '') + (slug ? slug + '__' : '') + col;
+  if (store.backend === 'cloud'){
+    const { data, error } = await supa.from('app_data').select('data').eq('collection', c).eq('doc_id', id).maybeSingle();
+    if (error) throw error;
+    return data ? data.data : null;
+  }
+  try{ return (JSON.parse(localStorage.getItem('obra_' + c) || '{}'))[id] || null; }catch(e){ return null; }
+}
+async function albaSepararNaoAchados(p){
+  const outra = albaOutraObra(); p.outraNome = outra.nome; p.daOutra = []; p.semObra = p.naoAchados.slice(); p.outraLida = false;
+  if (!p.naoAchados.length) return;
+  try{
+    const u = await albaLerDocDeOutraObra(outra.slug, 'config', 'universo_ambientes');
+    if (!u || !u.mapa) return;
+    const ids = new Set(); Object.keys(u.mapa).forEach((k) => Object.keys(u.mapa[k] || {}).forEach((id) => ids.add(String(id))));
+    p.daOutra = p.naoAchados.filter((n) => ids.has(n)); p.semObra = p.naoAchados.filter((n) => !ids.has(n)); p.outraLida = true;
+  }catch(e){ console.warn('lista da Alba: não li a outra obra', e); }
+}
+function albaBaixarLista(qual){
+  const p = albaPrevia; if (!p) return;
+  const nums = qual === 'outra' ? p.daOutra : p.semObra, info = p.info || new Map();
+  const aoa = [['Lista final da Alba · ' + (qual === 'outra' ? 'itens da obra ' + p.outraNome : 'números que não estão em nenhuma das duas obras')], ['Item', 'Página do relatório', 'Descrição (como veio na planilha da Alba)']]
+    .concat(nums.map((n) => [n, (info.get(n) || {}).pag || '', (info.get(n) || {}).desc || '']));
+  const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [{ wch:12 }, { wch:10 }, { wch:90 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, qual === 'outra' ? 'Outra obra' : 'Sem obra');
+  const d = new Date(), p2 = (x) => String(x).padStart(2, '0');
+  XLSX.writeFile(wb, 'Lista Alba - ' + (qual === 'outra' ? p.outraNome : 'sem obra').replace(/[\\/:*?"<>|()]+/g, '').trim() + ' - ' + p2(d.getDate()) + '-' + p2(d.getMonth() + 1) + '.xlsx');
+}
+/* ---------- prévia e confirmação (só o Fundador) ---------- */
+let albaPrevia = null;
+function albaTodosOsItens(){ return itensRevisaoAtual.concat(itensAceitosAlba); }
+function albaRevisaoMaisNova(){ return revisoesMeta.length ? Math.max.apply(null, revisoesMeta.map((r) => Number(r.numero))) : 0; }
+function albaCalcularPrevia(numeros, arq){
+  const todos = albaTodosOsItens(), presentes = new Set();
+  const p = { arq, numeros: Array.from(numeros), falta:0, exec:0, fora:[], verdes:0, aw:0, porAndar:new Map() };
+  const andar = (a) => { if (!p.porAndar.has(a)) p.porAndar.set(a, { falta:0, exec:0, fora:0 }); return p.porAndar.get(a); };
+  todos.forEach((it) => {
+    if (it.origem === 'AW'){ p.aw++; return; }
+    const n = numeroDoItem(it);
+    if (numeros.has(n)){
+      presentes.add(n);
+      if (pendenteNaIac(it) && estaEmAberto(it)){ p.falta++; andar(it.andar).falta++; } else { p.exec++; andar(it.andar).exec++; }
+    } else if (pendenteNaIac(it)){ p.fora.push(String(it.id)); andar(it.andar).fora++; }
+    else p.verdes++;
+  });
+  p.naoAchados = p.numeros.filter((n) => !presentes.has(n)).sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric:true }));
+  p.achados = presentes.size;
+  return p;
+}
+async function albaAbrirPrevia(buf, nomeArq){
+  if (!ehFundador()){ avisoFlutuante('A lista da Alba só pode ser aplicada pelo Fundador', 'erro'); return; }
+  if (typeof XLSX === 'undefined'){ avisoFlutuante('A leitura de Excel não carregou. Recarregue a página.', 'erro'); return; }
+  const nova = albaRevisaoMaisNova();
+  if (Number(revisaoSelecionada) !== nova){ avisoFlutuante('Selecione a revisão mais recente (R' + nova + ') antes de aplicar a lista da Alba', 'erro'); return; }
+  let wb; try{ wb = XLSX.read(new Uint8Array(buf), { type:'array' }); }catch(e){ avisoFlutuante('Não consegui ler o arquivo: ' + (e.message || e), 'erro'); return; }
+  const numeros = albaLerNumeros(wb);
+  if (!numeros.size){ avisoFlutuante('Não achei números de item nesta planilha (coluna "Item").', 'erro'); return; }
+  albaPrevia = albaCalcularPrevia(numeros, nomeArq || '');
+  albaPrevia.info = numeros.info;
+  await albaSepararNaoAchados(albaPrevia);
+  renderCardAlba();
+  const c = document.getElementById('card-alba'); if (c) c.scrollIntoView({ behavior:'smooth', block:'start' });
+}
+async function albaConfirmar(){
+  if (!albaPrevia || !ehFundador()) return;
+  if (!(await garantirUsuario())) return;
+  const p = albaPrevia, rev = albaRevisaoMaisNova();
+  if (!window.confirm('Aplicar a lista da Alba nesta obra?\n\n' + p.fora.length + ' itens que não estão na lista passam a "Aceito pela Alba" e saem do em aberto, dos fornecedores e da previsão.\n' + (p.falta + p.exec) + ' itens da lista continuam: ' + p.falta + ' em aberto e ' + p.exec + ' já executados pela AW.\n\nNenhum item é apagado e dá para desfazer.')) return;
+  const em = new Date().toISOString();
+  const doc = { ativo:true, em, por: usuarioAtual, arq: p.arq, rev, lista: p.numeros, foraIds: p.fora,
+    resumo: { numeros: p.numeros.length, achados: p.achados, naoAchados: p.naoAchados.length, daOutraObra: (p.daOutra || []).length, outraObra: p.outraNome || '', semObra: (p.semObra || p.naoAchados).length, falta: p.falta, exec: p.exec, fora: p.fora.length },
+    semObra: p.semObra || p.naoAchados };
+  try{
+    await store.setDoc('config', 'corte_alba', doc);
+    await store.setDoc('config', 'corte_alba_marca', { em, ativo:true, por: usuarioAtual });
+  }catch(e){ avisoFlutuante('Não consegui gravar o corte: ' + (e.message || e), 'erro'); return; }
+  albaPrevia = null; corteAlba = undefined;
+  avisoFlutuante('Lista da Alba aplicada: ' + p.fora.length + ' itens aceitos pela Alba, ' + p.falta + ' em aberto na lista', 'ok');
+  await selecionarRevisao(revisaoSelecionada);
+  renderCardAlba();
+}
+async function albaDesfazer(){
+  if (!corteAlba || !ehFundador()) return;
+  if (!(await garantirUsuario())) return;
+  if (!window.confirm('Desfazer o corte da Alba?\n\nOs ' + (corteAlba.foraIds || []).length + ' itens aceitos pela Alba voltam a contar como antes (em aberto, executados ou novos a avaliar). Nenhuma baixa é perdida.')) return;
+  const em = new Date().toISOString(), ant = { em: corteAlba.em, por: corteAlba.por, arq: corteAlba.arq, rev: corteAlba.rev, resumo: corteAlba.resumo };
+  try{
+    await store.setDoc('config', 'corte_alba', { ativo:false, desfeitoEm: em, desfeitoPor: usuarioAtual, anterior: ant });
+    await store.setDoc('config', 'corte_alba_marca', { em, ativo:false, por: usuarioAtual });
+  }catch(e){ avisoFlutuante('Não consegui desfazer: ' + (e.message || e), 'erro'); return; }
+  corteAlba = undefined;
+  avisoFlutuante('Corte da Alba desfeito', 'ok');
+  await selecionarRevisao(revisaoSelecionada);
+  renderCardAlba();
+}
+function renderCardAlba(){
+  const box = document.getElementById('card-alba'); if (!box) return;
+  if (!ehFundador()){ box.classList.add('oculto'); box.innerHTML = ''; return; }
+  box.classList.remove('oculto');
+  const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
+  const dataBr = (iso) => { try{ return new Date(iso).toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit', year:'numeric' }); }catch(e){ return ''; } };
+  let h = '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;"><div><h3 style="margin:0 0 4px;">Lista final da Alba</h3>' +
+    '<p class="rodape-nota" style="text-align:left; margin:0;">A lista que a Alba Hotelaria filtrou do relatório da IAC. O app lê só o número do item; foto, descrição e fornecedor vêm da revisão que já está aqui. O que estava pendente e não está na lista passa a "Aceito pela Alba".</p></div>';
+  const r = resumoAlba();
+  if (corteAlba && !albaPrevia){
+    h += '<button type="button" class="btn fantasma" id="alba-desfazer" style="color:var(--vm); border-color:var(--vm-soft);">Desfazer o corte</button></div>' +
+      '<div class="alba-sit">Aplicada em ' + dataBr(corteAlba.em) + ' por ' + esc(corteAlba.por || '—') + ' · R' + esc(corteAlba.rev) + (corteAlba.arq ? ' · ' + esc(corteAlba.arq) : '') + '</div>' +
+      (r ? '<div class="alba-nums"><span><b>' + fmt(r.naLista) + '</b> na lista nesta obra</span><span><b>' + fmt(r.falta) + '</b> falta fazer</span><span><b>' + fmt(r.exec) + '</b> já executado AW</span><span><b>' + fmt(r.fora) + '</b> aceitos pela Alba</span></div>' +
+        (corteAlba.resumo && corteAlba.resumo.daOutraObra != null ? '<div class="alba-sit">Da lista: ' + fmt(corteAlba.resumo.daOutraObra) + ' são da obra ' + esc(corteAlba.resumo.outraObra || '') + ' e ' + fmt(corteAlba.resumo.semObra) + ' não estão em nenhuma das duas obras.</div>' : '')
+        : '<div class="alba-sit">Vale a partir da R' + esc(corteAlba.rev) + ': selecione essa revisão ou uma mais nova para ver.</div>') +
+      '<label class="btn fantasma" style="margin-top:10px; display:inline-block;">Subir uma lista nova da Alba<input type="file" id="alba-arq" accept=".xlsx,.xls" class="oculto"></label>';
+  } else {
+    h += (albaPrevia ? '' : '<label class="btn primario">Subir lista da Alba<input type="file" id="alba-arq" accept=".xlsx,.xls" class="oculto"></label>') + '</div>';
+  }
+  if (albaPrevia){
+    const p = albaPrevia, andares = Array.from(p.porAndar.entries()).sort((a, b) => a[0] - b[0]);
+    h += '<div class="alba-previa"><div class="alba-prev-tit">Prévia · ' + esc(p.arq || 'planilha') + ' · ' + fmt(p.numeros.length) + ' números na lista</div>' +
+      '<div class="alba-nums"><span><b>' + fmt(p.falta + p.exec) + '</b> itens desta obra na lista</span><span><b>' + fmt(p.falta) + '</b> continuam em aberto</span><span><b>' + fmt(p.exec) + '</b> já executados AW</span><span class="alba-fora"><b>' + fmt(p.fora.length) + '</b> passam a aceitos pela Alba</span></div>' +
+      '<div class="alba-sit">Não mudam: ' + fmt(p.verdes) + ' verdes na planilha da IAC' + (p.aw ? ', ' + fmt(p.aw) + ' incluídos no app pela AW' : '') + ' e tudo que entrar depois desta revisão.</div>' +
+      (andares.length ? '<div class="alba-tab-w"><table class="alba-tab"><thead><tr><th>Andar</th><th>Em aberto</th><th>Executado AW</th><th>Aceito Alba</th></tr></thead><tbody>' +
+        andares.map(([a, x]) => '<tr><td>' + esc(nomeAndar(a)) + '</td><td>' + fmt(x.falta) + '</td><td>' + fmt(x.exec) + '</td><td>' + fmt(x.fora) + '</td></tr>').join('') + '</tbody></table></div>' : '') +
+      (p.naoAchados.length ? '<div class="alba-fora-obra"><div class="alba-prev-sub">' + fmt(p.naoAchados.length) + ' números da lista não são desta obra</div>' +
+        (p.outraLida ? '<div class="alba-linha-obra"><span><b>' + fmt(p.daOutra.length) + '</b> são da obra ' + esc(p.outraNome) + ': ficam para o corte de lá, aqui não mudam nada</span>' + (p.daOutra.length ? '<button type="button" class="chip-acao" id="alba-baixar-outra">Baixar a lista</button>' : '') + '</div>' +
+          (p.semObra.length ? '<div class="alba-linha-obra alba-conferir"><span><b>' + fmt(p.semObra.length) + '</b> não estão em nenhuma das duas obras: número trocado pela IAC ou item que já não está no app (conferir)</span><button type="button" class="chip-acao" id="alba-baixar-sem">Baixar a lista</button></div>' +
+            '<details class="alba-nao"><summary>Ver os números</summary><div>' + p.semObra.slice(0, 600).map(esc).join(' · ') + (p.semObra.length > 600 ? ' …' : '') + '</div></details>' : '')
+        : '<div class="alba-sit">Não consegui ler a obra ' + esc(p.outraNome) + ' para separar. Devem ser de lá ou de número trocado.</div><details class="alba-nao"><summary>Ver os números</summary><div>' + p.naoAchados.slice(0, 600).map(esc).join(' · ') + (p.naoAchados.length > 600 ? ' …' : '') + '</div></details>') +
+      '</div>' : '') +
+      '<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"><button type="button" class="btn primario" id="alba-confirmar">Aplicar a lista da Alba</button><button type="button" class="btn fantasma" id="alba-cancelar">Cancelar</button></div></div>';
+  }
+  box.innerHTML = h;
+  const inp = box.querySelector('#alba-arq');
+  if (inp) inp.addEventListener('change', async () => { const f = inp.files && inp.files[0]; if (f) await albaAbrirPrevia(await f.arrayBuffer(), f.name); inp.value = ''; });
+  const bc = box.querySelector('#alba-confirmar'); if (bc) bc.addEventListener('click', () => { bc.disabled = true; albaConfirmar().finally(() => { bc.disabled = false; }); });
+  const bx = box.querySelector('#alba-cancelar'); if (bx) bx.addEventListener('click', () => { albaPrevia = null; renderCardAlba(); });
+  const bo = box.querySelector('#alba-baixar-outra'); if (bo) bo.addEventListener('click', () => albaBaixarLista('outra'));
+  const bs = box.querySelector('#alba-baixar-sem'); if (bs) bs.addEventListener('click', () => albaBaixarLista('sem'));
+  const bd = box.querySelector('#alba-desfazer'); if (bd) bd.addEventListener('click', albaDesfazer);
+}
+/* opções dos filtros de fluxo: só aparecem quando há corte */
+function atualizarOpcoesAlba(){
+  const tem = corteAlbaVale();
+  document.querySelectorAll('option[data-alba]').forEach((o) => { o.hidden = !tem; o.disabled = !tem; });
+  if (!tem){ ['filtro-item-progresso', 'filtro-progresso'].forEach((id) => { const s = document.getElementById(id); if (s && /^alba/.test(s.value)) s.value = ''; }); }
+}
+
 function sairamDaPlanilha(){
   const n = Number(revisaoSelecionada);
   // última etapa (revisão anterior → selecionada): comparação EXATA item a item, por ambiente —
   // não se confunde com número repetido em vários quartos e já tira as trocas de número
   // (o que virou verde e continua na planilha já é contado à parte — não entra aqui de novo)
-  const naPlanilha = new Set(itensRevisaoAtual.map((it) => it.andar + '|' + localKey(it) + '|' + String(it.idPlanilha || it.id)));
+  const naPlanilha = new Set(itensRevisaoAtual.concat(itensAceitosAlba).map((it) => it.andar + '|' + localKey(it) + '|' + String(it.idPlanilha || it.id)));
   const recentes = diffComAnterior ? diffComAnterior.diff.resolvidos
     .filter((it) => !naPlanilha.has(it.andar + '|' + localKey(it) + '|' + String(it.idPlanilha || it.id)))
     .map((it) => ({ _id: it.id, andar: it.andar, o: origemDoItem(it) })) : [];
   const limite = diffComAnterior ? Number(diffComAnterior.revAnterior) : n;
   // etapas mais antigas: o registro guardado a cada envio
-  const presentes = new Set(itensRevisaoAtual.map((it) => String(it.idPlanilha || it.id)));
+  const presentes = new Set(itensRevisaoAtual.concat(itensAceitosAlba).map((it) => String(it.idPlanilha || it.id)));
   const antigos = (histResolvidosDocs || []).filter((h) => {
     if (!h || h.troca) return false;
     if (h.revisao && Number(h.revisao) > limite) return false; // a última etapa vem da comparação
@@ -6910,7 +7182,7 @@ function totalDoAmbiente(andar, tipo, quarto){
   const sel = Number(revisaoSelecionada);
   const ids = Object.keys(m).filter((id) => m[id] <= sel);
   const setIds = new Set(ids);
-  const naPlanilha = new Map(itensRevisaoAtual.filter((it) => it.andar === Number(andar) && chaveAreaDoc(it.tipo, it.quarto) === chaveAreaDoc(tipo, quarto)).map((it) => [String(it.idPlanilha || it.id), it]));
+  const naPlanilha = new Map(itensRevisaoAtual.concat(itensAceitosAlba).filter((it) => it.andar === Number(andar) && chaveAreaDoc(it.tipo, it.quarto) === chaveAreaDoc(tipo, quarto)).map((it) => [String(it.idPlanilha || it.id), it]));
   let n = 0;
   const kAmb = chaveUniverso(andar, tipo, quarto);
   ids.forEach((id) => {
@@ -6930,7 +7202,7 @@ function awRegistradoNoAmbiente(andar, tipo, quarto){
   const sel = Number(revisaoSelecionada), local = tipo === 'APTO' ? String(quarto) : (String(tipo).charAt(0) + String(tipo).slice(1).toLowerCase() + ' ' + nomeAndar(andar));
   const ids = Object.keys(m).filter((id) => m[id] <= sel), setIds = new Set(ids);
   const kAmb = chaveUniverso(andar, tipo, quarto);
-  const naPlan = new Map(itensRevisaoAtual.filter((it) => it.andar === Number(andar) && chaveAreaDoc(it.tipo, it.quarto) === chaveAreaDoc(tipo, quarto)).map((it) => [String(it.idPlanilha || it.id), it]));
+  const naPlan = new Map(itensRevisaoAtual.concat(itensAceitosAlba).filter((it) => it.andar === Number(andar) && chaveAreaDoc(it.tipo, it.quarto) === chaveAreaDoc(tipo, quarto)).map((it) => [String(it.idPlanilha || it.id), it]));
   let n = 0;
   ids.forEach((id) => {
     if (encerradosEngano[kAmb + '|' + id]) return;
@@ -6961,7 +7233,7 @@ function listaEncerradosSemClique(incluirEngano){
   if (!universoAmb || !universoAmb.mapa) return out;
   const sel = Number(revisaoSelecionada);
   const herdados = new Set(Object.values(acompanhamento).map((a) => a && a.herdadoDe).filter(Boolean).map(String));
-  const naPlan = new Map(itensRevisaoAtual.map((it) => [it.andar + '|' + chaveAreaDoc(it.tipo, it.quarto) + '|' + String(it.idPlanilha || it.id), it]));
+  const naPlan = new Map(itensRevisaoAtual.concat(itensAceitosAlba).map((it) => [it.andar + '|' + chaveAreaDoc(it.tipo, it.quarto) + '|' + String(it.idPlanilha || it.id), it]));
   Object.keys(universoAmb.mapa).forEach((kAmb) => {
     const [a, tipo, q] = kAmb.split('|');
     const quarto = q === '' ? null : (isNaN(Number(q)) ? q : Number(q));
@@ -7275,6 +7547,7 @@ async function capturarSnapshotDiarioSeNecessario(numeroStr){
   }catch(e){ /* se der erro ao checar, segue e tenta gravar mesmo assim */ }
   let vm=0, am=0, awExec=0, iacOk=0;
   itensRevisaoAtual.forEach((it) => {
+    if (aceitoPelaAlba(it)) return;
     if (it.status === 'VM') vm++; else if (it.status === 'AM') am++;
     const a = acompanhamento[it.id];
     if (a && a.awExecEm) awExec++;
@@ -7332,6 +7605,7 @@ function calcularEvolucaoPendencias(limiteDias){
       marcas.push(evs(acompanhamento[id], em ? [{ t:'iacPlan', em }] : []));
     });
   }catch(e){}
+  try{ if (corteAlbaVale()) itensAceitosAlba.forEach((it) => { marcas.push(evs(acompanhamento[it.id], [{ t:'alba', em: corteAlba.em }])); }); }catch(e){}
   let inicio = new Date(hoje); inicio.setDate(inicio.getDate() - (limiteDias-1));
   const datas = marcas.flatMap((ev) => ev.map((e) => e.dia)).sort();
   if (datas.length){
@@ -7344,10 +7618,10 @@ function calcularEvolucaoPendencias(limiteDias){
   const pontos = [];
   for (let d = new Date(inicio); d <= hoje; d.setDate(d.getDate()+1)){
     const dia = chaveDiaLocal(d);
-    let aw=0, iac=0, awDia=0, iacDia=0, reincDia=0;
+    let aw=0, iac=0, awDia=0, iacDia=0, reincDia=0, alba=0;
     marcas.forEach((ev) => {
       // situação do item no fim desse dia, repassando os eventos até ele
-      let ex = false, vi = false;
+      let ex = false, vi = false, al = false;
       for (const e of ev){
         if (e.dia > dia) break;
         if (e.t === 'aw'){ ex = true; if (e.dia === dia) awDia++; }
@@ -7355,11 +7629,12 @@ function calcularEvolucaoPendencias(limiteDias){
         else if (e.t === 'iacPlan'){ ex = true; vi = true; if (e.dia === dia) iacDia++; } // a IAC tirou da planilha / marcou verde
         else if (e.t === 'reinc'){ ex = false; vi = false; if (e.dia === dia) reincDia++; }
         else if (e.t === 'reaberto'){ ex = false; vi = false; }
+        else if (e.t === 'alba'){ al = true; } // aceito pela Alba (fora da lista final do cliente)
       }
-      if (ex) aw++;
+      if (ex) aw++; else if (al) alba++;
       if (vi) iac++;
     });
-    pontos.push({ data: dia, total: marcas.length, aw, iac, awDia, iacDia, reincDia, aberto: marcas.length - aw });
+    pontos.push({ data: dia, total: marcas.length, aw, iac, awDia, iacDia, reincDia, alba, aberto: marcas.length - aw - alba });
   }
   return pontos;
 }
@@ -7615,7 +7890,7 @@ function renderEvolucaoPendencias(){
   });
   topo += '</div>';
 
-  cont.innerHTML = topo + '<div id="evo-wrap" style="position:relative;">' + svg +
+  cont.innerHTML = topo + (ult.alba && corteAlba ? '<div class="evo-nota-alba">' + Number(ult.alba).toLocaleString('pt-BR') + ' itens aceitos pela Alba em ' + new Date(corteAlba.em).toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit' }) + ' saíram do em aberto (o total não muda).</div>' : '') + '<div id="evo-wrap" style="position:relative;">' + svg +
     '<div id="evo-tooltip" style="display:none; position:absolute; pointer-events:none; background:var(--text); color:#fff; border-radius:10px; padding:9px 12px; font-size:12px; line-height:1.6; white-space:'+(pequeno?'normal':'nowrap')+'; max-width:'+(pequeno?'230px':'none')+'; box-shadow:var(--shadow-lg); z-index:5;"></div></div>';
 
   cont.querySelectorAll('[data-serie]').forEach((b) => b.addEventListener('click', () => {
@@ -7915,6 +8190,7 @@ function obterLocaisFiltrados(){
         // executada e VM ainda aberto sumia do filtro)
         if (!l.itens.some((it) => (it.status === 'VM' || it.status === 'AM') && estaEmAberto(it))) return false;
       }
+      if (filtroProgressoSelect === 'albaFalta' && !l.itens.some((it) => naListaAlba(it) && pendenteNaIac(it) && estaEmAberto(it))) return false;
     }
     return true;
   });
@@ -8459,6 +8735,8 @@ const FALTA_FAZER = ['emAberto', 'novosAvaliar', 'conferirQuarto', 'naFalta', 'n
 function passaFluxo(it, f){
   const a = acompanhamento[it.id];
   if (f === 'faltaFazer') return FALTA_FAZER.some((k) => passaFluxo(it, k));
+  if (f === 'albaFalta') return naListaAlba(it) && pendenteNaIac(it) && estaEmAberto(it);
+  if (f === 'albaExec') return naListaAlba(it) && !(pendenteNaIac(it) && estaEmAberto(it));
   if (f === 'awExec') return baixaDaAW(it);
   if (f === 'iacOk') return !!(a && a.iacOkEm);
   if (f === 'emAberto') return (it.status === 'VM' || it.status === 'AM') && estaEmAberto(it) && !novoForaDoAberto(it);
@@ -8475,11 +8753,12 @@ function passaFluxo(it, f){
 }
 function abrirFiltroMultiplo(){
   const andares = Array.from(new Set(itensRevisaoAtual.map((x) => x.andar))).sort((a, b) => a - b);
-  const fluxos = Array.from(document.querySelectorAll('#filtro-item-progresso option')).filter((o) => o.value && o.value !== 'faltaFazer' && !o.hidden && !o.disabled).map((o) => [o.value, o.textContent]);
+  const fluxos = Array.from(document.querySelectorAll('#filtro-item-progresso option')).filter((o) => o.value && o.value !== 'faltaFazer' && o.value !== 'albaFora' && !o.hidden && !o.disabled).map((o) => [o.value, o.textContent]);
   const GRUPOS_FLUXO = [
     ['Falta fazer', ['emAberto', 'novosAvaliar', 'novosAceitos', 'conferirQuarto']],
     ['Não aceitos', ['naoBaixadoIac', 'naFalta', 'naCobrar', 'naoBaixadoSof', 'naFaltaSof', 'naCobrarSof']],
     ['Já concluído', ['awExec', 'iacOk']],
+    ['Lista da Alba', ['albaFalta', 'albaExec']],
   ];
   const usados = new Set(GRUPOS_FLUXO.flatMap((g) => g[1]));
   const gruposComOutros = GRUPOS_FLUXO.concat([['Outros', fluxos.map((f) => f[0]).filter((v) => !usados.has(v))]]);
@@ -8543,7 +8822,7 @@ function obterItensFiltrados(){
   const filtroFornecedor = document.getElementById('filtro-item-fornecedor').value;
   const filtroStatus = document.getElementById('filtro-item-status').value;
   const filtroProgressoSelect = document.getElementById('filtro-item-progresso').value;
-  let itens = itensRevisaoAtual.slice();
+  let itens = (filtroProgressoSelect === 'albaFora' ? itensAceitosAlba : itensRevisaoAtual).slice();
   if (filtroItemLocal){
     itens = itens.filter((it) => it.tipo === filtroItemLocal.tipo && (it.quarto ?? null) === (filtroItemLocal.quarto ?? null));
   }
@@ -8580,6 +8859,8 @@ function obterItensFiltrados(){
     itens = itens.filter((it) => {
       const a = acompanhamento[it.id];
       if (filtroProgressoSelect === 'faltaFazer') return passaFluxo(it, 'faltaFazer');
+      if (filtroProgressoSelect === 'albaFalta' || filtroProgressoSelect === 'albaExec') return passaFluxo(it, filtroProgressoSelect);
+      if (filtroProgressoSelect === 'albaFora') return true;
       if (filtroProgressoSelect === 'awExec') return baixaDaAW(it); // sem as cópias "a conferir"
       if (filtroProgressoSelect === 'iacOk') return a && a.iacOkEm;
       if (filtroProgressoSelect === 'liberadoPend') return classificarItemComContexto(it) === 'LIBERADO_PEND';
@@ -15346,6 +15627,7 @@ function esconderBannerProgresso(){
 /* ===================== FLUXO PRINCIPAL ===================== */
 async function selecionarRevisao(numeroStr){
   revisaoSelecionada = numeroStr;
+  try{ await carregarCorteAlba(); }catch(e){}
   const sel = document.getElementById('seletor-revisao');
   if (sel.value !== numeroStr) sel.value = numeroStr;
   const meta = revisoesMeta.find((r) => String(r.numero) === numeroStr);
@@ -15369,6 +15651,8 @@ async function selecionarRevisao(numeroStr){
   try{ if (novosAvaliacaoDesde == null) await carregarNovosAvaliacaoDesde(); await carregarBaseOriginal(); await registrarEntradas(); }catch(e){}
   try{ await atualizarUniverso(); }catch(e){}
   try{ corrigirReversoesAntigas(); }catch(e){}
+  aplicarCorteAlba();
+  try{ atualizarOpcoesAlba(); renderCardAlba(); }catch(e){}
   renderTorreAndares();
   await renderResumoGeral(true);
   renderInsightsResumo();
@@ -16567,8 +16851,8 @@ function metricasDeTodosAmbientes(){
       const [a, tipo, q] = k.split('|'), andar = Number(a), quarto = q === '' ? null : Number(q);
       if (andaresConhecidos.indexOf(andar) === -1 && !andaresNestaRevisao.has(andar)) return;
       const total = totalDoAmbiente(andar, tipo, quarto) || 0; if (!total) return;
-      const awReg = awRegistradoNoAmbiente(andar, tipo, quarto);
-      out.push({ andar, total, aberto: 0, aw: awReg != null ? awReg : total, iac: total, vm: 0, am: 0, naoAceitos: 0, cobrar: 0, reinc: 0, conferir: 0, novos: 0, pct: 100, fechado: true });
+      const awReg = awRegistradoNoAmbiente(andar, tipo, quarto), alba = Math.min(total, albaPorLocal.get(k) || 0);
+      out.push({ andar, total, aberto: 0, aw: awReg != null ? awReg : total - alba, iac: total - alba, alba, vm: 0, am: 0, naoAceitos: 0, cobrar: 0, reinc: 0, conferir: 0, novos: 0, pct: 100, fechado: true });
     });
   }
   return out;
@@ -16578,21 +16862,22 @@ function metricasDoLocal(l){
   const itC = l.itens.filter(contaNoTotal);
   const c = contarVMAMAbertos(itC);
   const tu = totalDoAmbiente(l.andar, l.tipo, l.quarto);
-  const total = tu != null ? Math.max(tu, itC.length) : itC.length;
+  const alba = albaPorLocal.get(chaveUniverso(l.andar, l.tipo, l.quarto)) || 0;
+  const total = tu != null ? Math.max(tu, itC.length + alba) : itC.length + alba;
   const awReg = awRegistradoNoAmbiente(l.andar, l.tipo, l.quarto);
   const aw = awReg != null ? awReg : itC.filter(baixaDaAW).length;
-  const saiu = Math.max(0, total - itC.length);
+  const saiu = Math.max(0, total - itC.length - alba);
   const verdes = itC.filter((x) => x.status !== 'VM' && x.status !== 'AM').length;
   const iac = saiu + verdes;
   const aberto = contarEmAberto(itC);
   return {
-    vm: c.vm, am: c.am, aberto, aw, iac, total,
+    vm: c.vm, am: c.am, aberto, aw, iac, total, alba,
     naoAceitos: l.itens.filter(iacNaoAceitou).length,
     cobrar: l.itens.filter((x) => iacNaoAceitou(x) && (acompanhamento[x.id] || {}).divergencia === 'iac').length,
     reinc: itC.filter((x) => (acompanhamento[x.id] || {}).reincidencias).length,
     conferir: l.itens.filter(naListaConferir).length,
     novos: l.itens.filter(novoForaDoAberto).length,
-    pct: total ? Math.round((total - aberto) / total * 100) : 0
+    pct: (total - alba) > 0 ? Math.round((total - alba - aberto) / (total - alba) * 100) : (total ? 100 : 0)
   };
 }
 async function exportarQuartosPdf(){
