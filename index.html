@@ -1543,6 +1543,7 @@ html.modo-ff #btn-chat, html.modo-ff #painel-chat, html.modo-ff #barra-voltar, h
       <button class="btn fantasma" id="btn-limpar-filtro-itens">Limpar filtros</button>
       <button class="btn fantasma" id="btn-filtro-multi" type="button" title="Vários andares e vários fluxos ao mesmo tempo">Filtrar seleção</button>
       <button class="btn fantasma" id="btn-pdf-itens">Gerar PDF</button>
+      <button class="btn fantasma" id="btn-excel-itens" title="Mesmo modelo do PDF, com as fotos dentro da planilha">Gerar Excel</button>
       <button class="btn primario so-admin" id="btn-novo-item">+ Novo item</button>
     </div>
     <div id="status-pdf-itens" style="font-size:.85rem; color:var(--muted);"></div>
@@ -1991,7 +1992,7 @@ async function contarDocsNoBanco(colMapeada){
    (ao abrir, ao voltar pra tela e a cada 5 min) e, se mudou, recarrega sozinho num momento
    seguro — ninguém precisa de Ctrl+Shift+R nem reinstalar o app. O nome da pessoa fica
    guardado no aparelho e não se perde na atualização. */
-const VERSAO_APP = '2026-12-18.358';
+const VERSAO_APP = '2026-12-18.359';
 /* MODO DE TESTE: abrir o endereço com ?teste=1 no final. Tudo que o painel lê e grava vai
    para coleções separadas ("teste_…") no mesmo banco — a equipe, no endereço normal, não vê
    nada. Os dados de teste são uma cópia da obra feita por um comando no Supabase. */
@@ -6982,25 +6983,100 @@ async function albaLerDocDeOutraObra(slug, col, id){
   }
   try{ return (JSON.parse(localStorage.getItem('obra_' + c) || '{}'))[id] || null; }catch(e){ return null; }
 }
+/* NÚMEROS QUE NÃO BATEM COM A REVISÃO ABERTA (v.359): antes de chamar de "sem obra", procura no
+   histórico inteiro desta obra (item que já saiu da planilha da IAC numa revisão anterior), nos
+   itens excluídos no app e no histórico inteiro da outra obra (só leitura). */
 async function albaSepararNaoAchados(p){
-  const outra = albaOutraObra(); p.outraNome = outra.nome; p.daOutra = []; p.semObra = p.naoAchados.slice(); p.outraLida = false;
+  const outra = albaOutraObra();
+  Object.assign(p, { outraNome: outra.nome, outraSlug: outra.slug, daOutra: [], semObra: [], saiu: [], excluidos: [], outraLida: false, outraRev: null });
   if (!p.naoAchados.length) return;
+  // 1) desta obra: excluídos no app e itens que já estiveram na planilha
+  try{ await atualizarUniverso(); }catch(e){}
+  const daObra = new Set();
+  try{ if (universoAmb && universoAmb.mapa) Object.keys(universoAmb.mapa).forEach((k) => Object.keys(universoAmb.mapa[k] || {}).forEach((id) => daObra.add(String(id)))); }catch(e){}
+  const excl = new Set(Object.keys(itensExcluidos || {}).map((k) => String(k).split(' · ')[0]));
+  const resto = [];
+  p.naoAchados.forEach((n) => { if (excl.has(n)) p.excluidos.push(n); else if (daObra.has(n)) p.saiu.push(n); else resto.push(n); });
+  p.semObra = resto;
+  if (!resto.length) return;
+  // 2) a outra obra: todo item que já apareceu lá
   try{
     const u = await albaLerDocDeOutraObra(outra.slug, 'config', 'universo_ambientes');
     if (!u || !u.mapa) return;
     const ids = new Set(); Object.keys(u.mapa).forEach((k) => Object.keys(u.mapa[k] || {}).forEach((id) => ids.add(String(id))));
-    p.daOutra = p.naoAchados.filter((n) => ids.has(n)); p.semObra = p.naoAchados.filter((n) => !ids.has(n)); p.outraLida = true;
+    p.daOutra = resto.filter((n) => ids.has(n)); p.semObra = resto.filter((n) => !ids.has(n)); p.outraLida = true; p.outraRev = Number(u.ate) || null;
   }catch(e){ console.warn('lista da Alba: não li a outra obra', e); }
 }
+/* grupos da separação: da prévia aberta ou do corte já aplicado (guardado junto com o corte) */
+function albaGrupos(){
+  if (albaPrevia) return albaPrevia;
+  const s = corteAlba && corteAlba.sep; if (!s) return null;
+  if (!s._info) s._info = new Map(Object.keys(s.info || {}).map((k) => [k, { pag: (s.info[k] || [])[0] || '', desc: (s.info[k] || [])[1] || '' }]));
+  return { saiu: s.saiu || [], excluidos: s.excluidos || [], daOutra: s.daOutra || [], semObra: s.semObra || [], outraNome: s.outraNome || albaOutraObra().nome,
+    outraSlug: s.outraSlug != null ? s.outraSlug : albaOutraObra().slug, outraRev: s.outraRev || null, outraLida: s.outraLida !== false, info: s._info };
+}
+function albaSituacao(qual, n, g){
+  if (qual === 'saiu'){
+    let onde = '';
+    try{ const m = universoAmb && universoAmb.mapa; if (m) for (const k of Object.keys(m)){ if (m[k] && Object.prototype.hasOwnProperty.call(m[k], n)){ const pt = k.split('|'); onde = nomeAndar(pt[0]) + ' · ' + (pt[1] === 'APTO' ? pt[2] : labelTipo(pt[1])) + ' · entrou na R' + m[k][n] + ' · '; break; } } }catch(e){}
+    const ac = acompanhamento[n] || {};
+    return onde + 'saiu da planilha da IAC (o app conta como resolvido)' + (ac.awExecEm ? ' · baixa AW: ' + (ac.awExecPor || '—') + ' ' + dataHoraCurta(ac.awExecEm) : ' · sem baixa AW');
+  }
+  if (qual === 'excluidos'){
+    const k = itensExcluidos[n] ? n : Object.keys(itensExcluidos).find((x) => x.indexOf(n + ' · ') === 0);
+    const e = (k && itensExcluidos[k]) || {};
+    return 'Excluído no app' + (e.em ? ' em ' + dataHoraCurta(e.em) : '') + (e.por ? ' por ' + e.por : '') + (e.andar != null ? ' · ' + nomeAndar(e.andar) : '') + (e.local ? ' · ' + e.local : '');
+  }
+  if (qual === 'outra') return 'No app da obra ' + g.outraNome + (g.outraRev ? ', que está na R' + g.outraRev : '');
+  return 'Não está em nenhum dos dois apps' + (g.outraRev ? ' (a obra ' + g.outraNome + ' está na R' + g.outraRev + ' no app)' : '');
+}
 function albaBaixarLista(qual){
-  const p = albaPrevia; if (!p) return;
-  const nums = qual === 'outra' ? p.daOutra : p.semObra, info = p.info || new Map();
-  const aoa = [['Lista final da Alba · ' + (qual === 'outra' ? 'itens da obra ' + p.outraNome : 'números que não estão em nenhuma das duas obras')], ['Item', 'Página do relatório', 'Descrição (como veio na planilha da Alba)']]
-    .concat(nums.map((n) => [n, (info.get(n) || {}).pag || '', (info.get(n) || {}).desc || '']));
-  const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [{ wch:12 }, { wch:10 }, { wch:90 }];
-  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, qual === 'outra' ? 'Outra obra' : 'Sem obra');
+  const g = albaGrupos(); if (!g) return;
+  const info = g.info || new Map();
+  const doGrupo = { saiu: g.saiu, excluidos: g.excluidos, outra: g.daOutra, sem: g.semObra };
+  const partes = qual === 'predial' ? [['outra', g.daOutra], ['sem', g.semObra]] : [[qual, doGrupo[qual] || []]];
+  const nomes = { saiu: nomeDaObra() + ' - saíram da planilha da IAC', excluidos: nomeDaObra() + ' - excluídos no app', outra: g.outraNome, sem: 'fora dos dois apps', predial: 'Predial' };
+  const linhas = [];
+  partes.forEach(([q, nums]) => nums.forEach((n) => linhas.push([n, (info.get(n) || {}).pag || '', (info.get(n) || {}).desc || '', albaSituacao(q, n, g)])));
+  if (!linhas.length) return;
+  linhas.sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'pt-BR', { numeric:true }));
+  const aoa = [['Lista final da Alba · ' + nomes[qual] + ' · ' + linhas.length + ' itens'], ['Item', 'Página do relatório', 'Descrição (como veio na planilha da Alba)', 'Situação no app']].concat(linhas);
+  const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [{ wch:12 }, { wch:10 }, { wch:90 }, { wch:70 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Lista');
   const d = new Date(), p2 = (x) => String(x).padStart(2, '0');
-  XLSX.writeFile(wb, 'Lista Alba - ' + (qual === 'outra' ? p.outraNome : 'sem obra').replace(/[\\/:*?"<>|()]+/g, '').trim() + ' - ' + p2(d.getDate()) + '-' + p2(d.getMonth() + 1) + '.xlsx');
+  XLSX.writeFile(wb, ('Lista Alba - ' + nomes[qual]).replace(/[\\/:*?"<>|()·]+/g, ' ').replace(/\s+/g, ' ').trim() + ' - ' + p2(d.getDate()) + '-' + p2(d.getMonth() + 1) + '.xlsx');
+}
+function albaHtmlSeparacao(g, fmt){
+  if (!g) return '';
+  const nao = g.saiu.length + g.excluidos.length + g.daOutra.length + g.semObra.length;
+  if (!nao) return '';
+  const obra = nomeDaObra(), chip = (q) => '<button type="button" class="chip-acao" data-alba-baixar="' + q + '">Excel</button>';
+  let h = '<div class="alba-fora-obra"><div class="alba-prev-sub">' + fmt(nao) + ' números da lista não estão na revisão aberta desta obra</div>';
+  if (g.saiu.length) h += '<div class="alba-linha-obra"><span><b>' + fmt(g.saiu.length) + '</b> são de ' + esc(obra) + ' e já saíram da planilha da IAC numa revisão anterior: o app conta como resolvidos e não mexe neles</span>' + chip('saiu') + '</div>';
+  if (g.excluidos.length) h += '<div class="alba-linha-obra"><span><b>' + fmt(g.excluidos.length) + '</b> foram excluídos no app de ' + esc(obra) + '</span>' + chip('excluidos') + '</div>';
+  if (g.outraLida){
+    if (g.daOutra.length) h += '<div class="alba-linha-obra"><span><b>' + fmt(g.daOutra.length) + '</b> estão no app da obra ' + esc(g.outraNome) + ': ficam para o corte de lá, aqui não mudam nada</span>' + chip('outra') + '</div>';
+    if (g.semObra.length) h += '<div class="alba-linha-obra alba-conferir"><span><b>' + fmt(g.semObra.length) + '</b> não estão em nenhum dos dois apps' + (g.outraRev ? '. A obra ' + esc(g.outraNome) + ' está na R' + g.outraRev + ' no app: o que a IAC incluiu depois só aparece lá quando subirem a revisão mais nova' : '') + '</span>' + chip('sem') + '</div>';
+  } else if (g.semObra.length){
+    h += '<div class="alba-linha-obra alba-conferir"><span>Não consegui ler a obra ' + esc(g.outraNome) + ' para separar: <b>' + fmt(g.semObra.length) + '</b> números ficaram sem obra</span>' + chip('sem') + '</div>';
+  }
+  if (g.outraSlug === 'areas-comuns' && (g.daOutra.length + g.semObra.length)) h += '<div style="margin-top:8px;"><button type="button" class="btn fantasma" data-alba-baixar="predial">Excel · lista do Predial (' + fmt(g.daOutra.length + g.semObra.length) + ' itens)</button></div>';
+  return h + '</div>';
+}
+/* Excel com fotos dos itens desta obra que estão na lista (mesmo modelo do PDF de Itens) */
+function albaItensDaListaNestaObra(){
+  let itens;
+  if (albaPrevia){ const s = new Set(albaPrevia.numeros.map(String)); itens = albaTodosOsItens().filter((it) => it.origem !== 'AW' && s.has(numeroDoItem(it))); }
+  else itens = itensRevisaoAtual.filter(naListaAlba);
+  const lk = (it) => it.tipo === 'APTO' ? String(it.quarto).padStart(6, '0') : '~' + it.tipo;
+  return itens.slice().sort((a, b) => (Number(a.andar) - Number(b.andar)) || lk(a).localeCompare(lk(b)) || String(a.id).localeCompare(String(b.id), 'pt-BR', { numeric:true }));
+}
+async function albaExcelComFotos(){
+  const itens = albaItensDaListaNestaObra();
+  if (!itens.length){ avisoFlutuante('Nenhum item desta obra na lista da Alba', 'erro'); return; }
+  const falta = itens.filter((it) => pendenteNaIac(it) && estaEmAberto(it)).length;
+  await exportarItensExcel({ itens, titulo: 'Lista final da Alba', filtro: 'Lista final da Alba · ' + nomeDaObra() + ' · ' + pdfNum(falta) + ' em aberto e ' + pdfNum(itens.length - falta) + ' já executados AW',
+    arquivo: NOME_APP_ARQUIVO + ' - Lista final da Alba - ' + nomeDaObra() });
 }
 /* ---------- prévia e confirmação (só o Fundador) ---------- */
 let albaPrevia = null;
@@ -7044,8 +7120,12 @@ async function albaConfirmar(){
   if (!window.confirm('Aplicar a lista da Alba nesta obra?\n\n' + p.fora.length + ' itens que não estão na lista passam a "Aceito pela Alba" e saem do em aberto, dos fornecedores e da previsão.\n' + (p.falta + p.exec) + ' itens da lista continuam: ' + p.falta + ' em aberto e ' + p.exec + ' já executados pela AW.\n\nNenhum item é apagado e dá para desfazer.')) return;
   const em = new Date().toISOString();
   const doc = { ativo:true, em, por: usuarioAtual, arq: p.arq, rev, lista: p.numeros, foraIds: p.fora,
-    resumo: { numeros: p.numeros.length, achados: p.achados, naoAchados: p.naoAchados.length, daOutraObra: (p.daOutra || []).length, outraObra: p.outraNome || '', semObra: (p.semObra || p.naoAchados).length, falta: p.falta, exec: p.exec, fora: p.fora.length },
-    semObra: p.semObra || p.naoAchados };
+    resumo: { numeros: p.numeros.length, achados: p.achados, naoAchados: p.naoAchados.length, daOutraObra: (p.daOutra || []).length, outraObra: p.outraNome || '', semObra: (p.semObra || p.naoAchados).length,
+      saiu: (p.saiu || []).length, excluidos: (p.excluidos || []).length, falta: p.falta, exec: p.exec, fora: p.fora.length },
+    semObra: p.semObra || p.naoAchados,
+    sep: { saiu: p.saiu || [], excluidos: p.excluidos || [], daOutra: p.daOutra || [], semObra: p.semObra || p.naoAchados, outraNome: p.outraNome || '', outraSlug: p.outraSlug != null ? p.outraSlug : null,
+      outraRev: p.outraRev || null, outraLida: !!p.outraLida,
+      info: p.naoAchados.reduce((o, n) => { const x = (p.info && p.info.get(n)) || {}; o[n] = [String(x.pag || ''), String(x.desc || '').slice(0, 400)]; return o; }, {}) } };
   try{
     await store.setDoc('config', 'corte_alba', doc);
     await store.setDoc('config', 'corte_alba_marca', { em, ativo:true, por: usuarioAtual });
@@ -7082,7 +7162,8 @@ function renderCardAlba(){
     h += '<button type="button" class="btn fantasma" id="alba-desfazer" style="color:var(--vm); border-color:var(--vm-soft);">Desfazer o corte</button></div>' +
       '<div class="alba-sit">Aplicada em ' + dataBr(corteAlba.em) + ' por ' + esc(corteAlba.por || '—') + ' · R' + esc(corteAlba.rev) + (corteAlba.arq ? ' · ' + esc(corteAlba.arq) : '') + '</div>' +
       (r ? '<div class="alba-nums"><span><b>' + fmt(r.naLista) + '</b> na lista nesta obra</span><span><b>' + fmt(r.falta) + '</b> falta fazer</span><span><b>' + fmt(r.exec) + '</b> já executado AW</span><span><b>' + fmt(r.fora) + '</b> aceitos pela Alba</span></div>' +
-        (corteAlba.resumo && corteAlba.resumo.daOutraObra != null ? '<div class="alba-sit">Da lista: ' + fmt(corteAlba.resumo.daOutraObra) + ' são da obra ' + esc(corteAlba.resumo.outraObra || '') + ' e ' + fmt(corteAlba.resumo.semObra) + ' não estão em nenhuma das duas obras.</div>' : '')
+        (corteAlba.sep ? albaHtmlSeparacao(albaGrupos(), fmt) : (corteAlba.resumo && corteAlba.resumo.daOutraObra != null ? '<div class="alba-sit">Da lista: ' + fmt(corteAlba.resumo.daOutraObra) + ' são da obra ' + esc(corteAlba.resumo.outraObra || '') + ' e ' + fmt(corteAlba.resumo.semObra) + ' não estão em nenhuma das duas obras.</div>' : '')) +
+        '<div style="margin-top:10px;"><button type="button" class="btn fantasma" id="alba-excel-fotos">Excel da lista · ' + esc(nomeDaObra()) + ' (com fotos)</button></div>'
         : '<div class="alba-sit">Vale a partir da R' + esc(corteAlba.rev) + ': selecione essa revisão ou uma mais nova para ver.</div>') +
       '<label class="btn fantasma" style="margin-top:10px; display:inline-block;">Subir uma lista nova da Alba<input type="file" id="alba-arq" accept=".xlsx,.xls" class="oculto"></label>';
   } else {
@@ -7095,21 +7176,16 @@ function renderCardAlba(){
       '<div class="alba-sit">Não mudam: ' + fmt(p.verdes) + ' verdes na planilha da IAC' + (p.aw ? ', ' + fmt(p.aw) + ' incluídos no app pela AW' : '') + ' e tudo que entrar depois desta revisão.</div>' +
       (andares.length ? '<div class="alba-tab-w"><table class="alba-tab"><thead><tr><th>Andar</th><th>Em aberto</th><th>Executado AW</th><th>Aceito Alba</th></tr></thead><tbody>' +
         andares.map(([a, x]) => '<tr><td>' + esc(nomeAndar(a)) + '</td><td>' + fmt(x.falta) + '</td><td>' + fmt(x.exec) + '</td><td>' + fmt(x.fora) + '</td></tr>').join('') + '</tbody></table></div>' : '') +
-      (p.naoAchados.length ? '<div class="alba-fora-obra"><div class="alba-prev-sub">' + fmt(p.naoAchados.length) + ' números da lista não são desta obra</div>' +
-        (p.outraLida ? '<div class="alba-linha-obra"><span><b>' + fmt(p.daOutra.length) + '</b> são da obra ' + esc(p.outraNome) + ': ficam para o corte de lá, aqui não mudam nada</span>' + (p.daOutra.length ? '<button type="button" class="chip-acao" id="alba-baixar-outra">Baixar a lista</button>' : '') + '</div>' +
-          (p.semObra.length ? '<div class="alba-linha-obra alba-conferir"><span><b>' + fmt(p.semObra.length) + '</b> não estão em nenhuma das duas obras: número trocado pela IAC ou item que já não está no app (conferir)</span><button type="button" class="chip-acao" id="alba-baixar-sem">Baixar a lista</button></div>' +
-            '<details class="alba-nao"><summary>Ver os números</summary><div>' + p.semObra.slice(0, 600).map(esc).join(' · ') + (p.semObra.length > 600 ? ' …' : '') + '</div></details>' : '')
-        : '<div class="alba-sit">Não consegui ler a obra ' + esc(p.outraNome) + ' para separar. Devem ser de lá ou de número trocado.</div><details class="alba-nao"><summary>Ver os números</summary><div>' + p.naoAchados.slice(0, 600).map(esc).join(' · ') + (p.naoAchados.length > 600 ? ' …' : '') + '</div></details>') +
-      '</div>' : '') +
-      '<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"><button type="button" class="btn primario" id="alba-confirmar">Aplicar a lista da Alba</button><button type="button" class="btn fantasma" id="alba-cancelar">Cancelar</button></div></div>';
+      albaHtmlSeparacao(p, fmt) +
+      '<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"><button type="button" class="btn primario" id="alba-confirmar">Aplicar a lista da Alba</button><button type="button" class="btn fantasma" id="alba-excel-fotos">Excel da lista · ' + esc(nomeDaObra()) + ' (com fotos)</button><button type="button" class="btn fantasma" id="alba-cancelar">Cancelar</button></div></div>';
   }
   box.innerHTML = h;
   const inp = box.querySelector('#alba-arq');
   if (inp) inp.addEventListener('change', async () => { const f = inp.files && inp.files[0]; if (f) await albaAbrirPrevia(await f.arrayBuffer(), f.name); inp.value = ''; });
   const bc = box.querySelector('#alba-confirmar'); if (bc) bc.addEventListener('click', () => { bc.disabled = true; albaConfirmar().finally(() => { bc.disabled = false; }); });
   const bx = box.querySelector('#alba-cancelar'); if (bx) bx.addEventListener('click', () => { albaPrevia = null; renderCardAlba(); });
-  const bo = box.querySelector('#alba-baixar-outra'); if (bo) bo.addEventListener('click', () => albaBaixarLista('outra'));
-  const bs = box.querySelector('#alba-baixar-sem'); if (bs) bs.addEventListener('click', () => albaBaixarLista('sem'));
+  box.querySelectorAll('[data-alba-baixar]').forEach((b) => b.addEventListener('click', () => albaBaixarLista(b.dataset.albaBaixar)));
+  const bf = box.querySelector('#alba-excel-fotos'); if (bf) bf.addEventListener('click', () => { bf.disabled = true; albaExcelComFotos().catch((e) => avisoFlutuante('Não consegui gerar o Excel: ' + (e.message || e), 'erro')).finally(() => { bf.disabled = false; }); });
   const bd = box.querySelector('#alba-desfazer'); if (bd) bd.addEventListener('click', albaDesfazer);
 }
 /* opções dos filtros de fluxo: só aparecem quando há corte */
@@ -17153,6 +17229,348 @@ async function exportarItensPdf(listaPronta){
   await compartilharOuBaixarPdf(doc.output('blob'), externo ? (NOME_APP_ARQUIVO + ' - ' + (listaPronta.titulo || 'Itens') + '.pdf') : nomeArquivoPdf('Itens', ctx.filtro), externo ? null : statusEl);
 }
 
+/* ===================== EXCEL COM FOTOS (mesmo modelo do PDF de Itens) =====================
+   A biblioteca de Excel do app não grava imagens, então o .xlsx é montado aqui com o JSZip (que o
+   app já carrega). Mesmas colunas, cabeçalho e cartões do PDF de Itens. A foto fica dentro da
+   célula, presa à linha (some junto no filtro), e clicando nela abre a foto inteira. */
+function xlRgb(c){ return 'FF' + c.map((v) => Math.max(0, Math.min(255, v | 0)).toString(16).padStart(2, '0')).join('').toUpperCase(); }
+function xlEsc(s){ return String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function xlCol(i){ let s = ''; i += 1; while (i > 0){ const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
+function xlEstilos(){
+  const fonts = [], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'];
+  const borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>'], xfs = [], nomes = {};
+  const idx = (arr, x) => { let i = arr.indexOf(x); if (i < 0){ arr.push(x); i = arr.length - 1; } return i; };
+  const font = (o) => idx(fonts, '<font>' + (o.b ? '<b/>' : '') + '<sz val="' + (o.sz || 9) + '"/><color rgb="' + xlRgb(o.cor || PDF_COR.ink2) + '"/><name val="Arial"/><family val="2"/></font>');
+  const def = (nome, o) => {
+    o = o || {};
+    const f = font(o);
+    const fi = o.fill ? idx(fills, '<fill><patternFill patternType="solid"><fgColor rgb="' + xlRgb(o.fill) + '"/><bgColor indexed="64"/></patternFill></fill>') : 0;
+    const lado = (l) => o.lados ? '<' + l + ' style="medium"><color rgb="FFFFFFFF"/></' + l + '>' : '<' + l + '/>';
+    const b = (o.linha || o.lados) ? idx(borders, '<border>' + lado('left') + lado('right') + '<top/>' + (o.linha ? '<bottom style="thin"><color rgb="' + xlRgb(o.linha) + '"/></bottom>' : '<bottom/>') + '<diagonal/></border>') : 0;
+    xfs.push('<xf numFmtId="' + (o.num || 0) + '" fontId="' + f + '" fillId="' + fi + '" borderId="' + b + '" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"' + (o.num ? ' applyNumberFormat="1"' : '') +
+      '><alignment horizontal="' + (o.h || 'left') + '" vertical="' + (o.v || 'center') + '"' + (o.wrap ? ' wrapText="1"' : '') + (o.ind ? ' indent="' + o.ind + '"' : '') + '/></xf>');
+    nomes[nome] = xfs.length - 1;
+  };
+  def('padrao', { sz:10, cor: PDF_COR.ink }); // 1º estilo = padrão do arquivo (a fonte dele define a largura das colunas)
+  return { def, n: nomes, xml(){
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<fonts count="' + fonts.length + '">' + fonts.join('') + '</fonts><fills count="' + fills.length + '">' + fills.join('') + '</fills><borders count="' + borders.length + '">' + borders.join('') + '</borders>' +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + xfs.length + '">' + xfs.join('') + '</cellXfs>' +
+      '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="0"/><tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/></styleSheet>';
+  } };
+}
+function xlRun(t, o){
+  o = o || {};
+  return '<r><rPr>' + (o.b ? '<b/>' : '') + '<sz val="' + (o.sz || 9) + '"/><color rgb="' + xlRgb(o.cor || PDF_COR.ink2) + '"/><rFont val="Arial"/><family val="2"/></rPr><t xml:space="preserve">' + xlEsc(t) + '</t></r>';
+}
+function xlCel(ref, s, v){
+  if (v == null || v === '') return '<c r="' + ref + '" s="' + s + '"/>';
+  if (typeof v === 'number') return '<c r="' + ref + '" s="' + s + '"><v>' + v + '</v></c>';
+  if (v.runs){
+    const rs = v.runs.filter((r) => r && r[0] != null && r[0] !== '');
+    if (!rs.length) return '<c r="' + ref + '" s="' + s + '"/>';
+    return '<c r="' + ref + '" s="' + s + '" t="inlineStr"><is>' + rs.map((r) => xlRun(r[0], r[1])).join('') + '</is></c>';
+  }
+  return '<c r="' + ref + '" s="' + s + '" t="inlineStr"><is><t xml:space="preserve">' + xlEsc(v) + '</t></is></c>';
+}
+/* foto recortada no formato da célula, com cantos arredondados e contorno fino, em JPEG (2× para ficar nítida) */
+function xlMiniatura(dataUrl, w, h){
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try{
+        const k = 2, cw = w*k, ch = h*k, r = 7*k;
+        const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+        const ctx = cv.getContext('2d');
+        const caminho = (d) => { ctx.beginPath(); ctx.moveTo(r, d); ctx.arcTo(cw - d, d, cw - d, ch - d, r); ctx.arcTo(cw - d, ch - d, d, ch - d, r); ctx.arcTo(d, ch - d, d, d, r); ctx.arcTo(d, d, cw - d, d, r); ctx.closePath(); };
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cw, ch);
+        ctx.save(); caminho(0); ctx.clip();
+        const s = Math.max(cw/img.width, ch/img.height), dw = img.width*s, dh = img.height*s;
+        ctx.drawImage(img, (cw - dw)/2, (ch - dh)/2, dw, dh); ctx.restore();
+        ctx.strokeStyle = 'rgb(226,229,234)'; ctx.lineWidth = 2; caminho(1); ctx.stroke();
+        cv.toBlob((b) => { if (!b) return resolve(null); b.arrayBuffer().then((ab) => resolve(new Uint8Array(ab))).catch(() => resolve(null)); }, 'image/jpeg', 0.82);
+      }catch(e){ resolve(null); }
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+function xlBytesDeDataUrl(u){
+  try{ const b64 = String(u).split(',')[1] || ''; const bin = atob(b64); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }catch(e){ return null; }
+}
+async function compartilharOuBaixarArquivo(blob, nomeArquivo, tipo, avisar){
+  try{
+    const file = new File([blob], nomeArquivo, { type: tipo });
+    if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && navigator.canShare && navigator.canShare({ files:[file] })){
+      await navigator.share({ files:[file], title: nomeArquivo });
+      if (avisar) avisar('Compartilhado.');
+      return;
+    }
+  }catch(e){
+    if (e && e.name === 'AbortError'){ if (avisar) avisar(''); return; }
+    console.warn('compartilhamento nativo indisponível, baixando o arquivo direto:', e);
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = nomeArquivo;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  if (avisar) avisar('Excel baixado: ' + nomeArquivo);
+}
+async function exportarItensExcel(listaPronta){
+  const externo = listaPronta && Array.isArray(listaPronta.itens);
+  const statusEl = document.getElementById('status-pdf-itens');
+  const status = (t) => { if (externo){ if (t) mostrarBannerProgresso(t); } else if (statusEl) statusEl.textContent = t; };
+  if (!window.JSZip){ const m = 'Excel indisponível no momento (biblioteca não carregou) — recarregue a página.'; if (externo) avisoFlutuante(m, 'erro'); else status(m); return; }
+  const itens = externo ? listaPronta.itens : obterItensFiltrados();
+  if (!itens.length){ if (externo) avisoFlutuante('Nada para exportar.', 'erro'); else status('Nada para exportar com esses filtros.'); return; }
+  try{
+    // ---- fotos: a 1ª de cada item, recortada no tamanho da célula ----
+    const FW = 112, FH = 84;
+    const fotos = new Array(itens.length).fill(null), comFoto = [];
+    itens.forEach((it, i) => { if (it.fotos && it.fotos.length) comFoto.push(i); });
+    let feitas = 0;
+    status('Buscando fotos… 0/' + comFoto.length);
+    await comLimiteDeConcorrencia(comFoto, 6, async (i) => {
+      const bruto = await buscarImagemComoDataURL(itens[i].fotos[0]);
+      if (bruto) fotos[i] = await xlMiniatura(bruto, FW, FH);
+      feitas++;
+      if (feitas % 10 === 0 || feitas === comFoto.length) status('Buscando fotos… ' + feitas + '/' + comFoto.length);
+    });
+    status('Montando o Excel…');
+
+    // ---- números do cabeçalho: os mesmos do PDF de Itens ----
+    const ab = contarEmAberto(itens);
+    const aw = itens.filter(baixaDaAW).length;
+    const iac = itens.filter((it) => acompanhamento[it.id] && acompanhamento[it.id].iacOkEm).length;
+    const prioridades = { EXECUTADO: 0 };
+    itens.forEach((it) => { const s = classificarItemComContexto(it); prioridades[s] = (prioridades[s] || 0) + 1; });
+    let filtro;
+    if (externo) filtro = listaPronta.filtro || '';
+    else {
+      const extras = [];
+      if (filtroItemLocal){ const ex = itens[0]; extras.push(filtroItemLocal.tipo === 'APTO' ? String(filtroItemLocal.quarto) : labelTipo(filtroItemLocal.tipo) + (ex ? ' ' + nomeAndar(ex.andar) : '')); }
+      if (filtroProgresso) extras.push({ aberto:'Em aberto', awExec:'Executado AW', iacOk:'Validado gestão AW' }[filtroProgresso] || '');
+      if (filtroStatusBrutoAdHoc) extras.push(filtroStatusBrutoAdHoc);
+      if (textoFiltroMulti()) extras.push(textoFiltroMulti());
+      filtro = descreverFiltros(['filtro-item-andar','filtro-item-ambiente','filtro-item-disciplina','filtro-item-fornecedor','filtro-item-status','filtro-item-progresso','filtro-item-programacao','filtro-item-origem','filtro-item-revisao'], 'busca-item', extras);
+    }
+    const ctx = pdfContextoBase(externo ? (listaPronta.titulo || 'Itens') : 'Itens');
+    const cartoes = [
+      { rotulo:'Em aberto', valor:ab, sub:'falta executar', destaque:true },
+      { rotulo:'Executado AW', valor:aw, sub:pdfPct(aw, itens.length) + '% dos itens', cor:PDF_COR.az },
+      { rotulo:'Validado gestão AW', valor:iac, sub:pdfPct(iac, itens.length) + '% dos itens', cor:PDF_COR.vd },
+      { rotulo:'Total de itens', valor:itens.length, sub: externo ? 'na lista' : 'no filtro aplicado' }
+    ];
+
+    // ---- estilos ----
+    const E = xlEstilos(), C = PDF_COR, L = C.line;
+    E.def('barra', { fill:C.acc });
+    E.def('titulo', { sz:16, b:true, cor:C.ink, v:'center' });
+    E.def('sub', { sz:8, cor:C.muted });
+    E.def('rev', { sz:8.5, b:true, cor:C.acc, fill:C.accs, h:'center' });
+    E.def('data', { sz:8, cor:C.muted, h:'right' });
+    E.def('rotulo', { sz:8, cor:C.muted });
+    E.def('filtro', { sz:8.5, cor:C.ink2, fill:C.paper, ind:1 });
+    E.def('cardRot', { sz:8, cor:C.muted, fill:C.paper, lados:true, ind:1, v:'bottom' });
+    E.def('cardSub', { sz:7.5, cor:C.faint, fill:C.paper, lados:true, ind:1, v:'top' });
+    E.def('heroRot', { sz:8, cor:C.heroLabel, fill:C.grafite, lados:true, ind:1, v:'bottom' });
+    E.def('heroVal', { sz:20, b:true, cor:C.white, fill:C.grafite, lados:true, ind:1, num:3 });
+    E.def('heroSub', { sz:7.5, cor:C.heroSub, fill:C.grafite, lados:true, ind:1, v:'top' });
+    E.def('val_ink', { sz:20, b:true, cor:C.ink, fill:C.paper, lados:true, ind:1, num:3 });
+    E.def('val_az', { sz:20, b:true, cor:C.az, fill:C.paper, lados:true, ind:1, num:3 });
+    E.def('val_vd', { sz:20, b:true, cor:C.vd, fill:C.paper, lados:true, ind:1, num:3 });
+    E.def('andTit', { sz:9, b:true, cor:C.ink2 });
+    E.def('andDir', { sz:8.5, cor:C.muted, h:'right' });
+    E.def('prios', { sz:8.5, cor:C.ink2 });
+    E.def('cab', { sz:8.5, b:true, cor:C.muted, fill:C.paper, linha:L, wrap:true });
+    E.def('cabC', { sz:8.5, b:true, cor:C.muted, fill:C.paper, linha:L, h:'center', wrap:true });
+    E.def('num', { sz:9, b:true, cor:C.ink2, linha:L, h:'center', wrap:true });
+    E.def('cw', { sz:9, cor:C.ink2, linha:L, h:'center', wrap:true });
+    E.def('lw', { sz:9, cor:C.ink2, linha:L, wrap:true });
+    E.def('desc', { sz:9, cor:C.ink, linha:L, wrap:true });
+    E.def('fotoMais', { sz:8, cor:C.muted, linha:L, h:'right', v:'bottom' });
+    E.def('fotoSem', { sz:8, cor:C.faint, linha:L, h:'center' });
+    E.def('p_vm', { sz:9, cor:C.vm, fill:C.vms, linha:L, h:'center', wrap:true });
+    E.def('p_am', { sz:9, cor:C.am, fill:C.ams, linha:L, h:'center', wrap:true });
+    E.def('p_vd', { sz:9, cor:C.vd, fill:C.vds, linha:L, h:'center', wrap:true });
+    E.def('f_aberto', { sz:9, cor:C.ink, fill:C.paper, linha:L, h:'center', wrap:true });
+    E.def('f_aw', { sz:9, cor:C.az, fill:C.azs, linha:L, h:'center', wrap:true });
+    E.def('f_vd', { sz:9, cor:C.vd, fill:C.vds, linha:L, h:'center', wrap:true });
+    E.def('f_conf', { sz:9, cor:C.az, linha:L, h:'center', wrap:true });
+    const S = E.n;
+
+    // ---- colunas (iguais ao PDF) ----
+    const cols = [
+      { t:'Item', w:11, c:true }, { t:'Origem', w:10, c:true }, { t:'Andar', w:7, c:true }, { t:'Local', w:11, c:true },
+      { t:'Disciplina', w:16 }, { t:'Fornecedor', w:18 }, { t:'Prioridade', w:13, c:true }, { t:'Descrição', w:60 },
+      { t:'Foto', w:22, c:true }, { t:'Fluxo', w:27, c:true }
+    ];
+    const NC = cols.length, ULT = xlCol(NC - 1), colPx = cols.map((c) => Math.round(c.w * 7));
+    const linhasXml = [], merges = [], alturas = [];
+    const linha = (r, ht, celulas) => { alturas[r - 1] = ht; linhasXml.push('<row r="' + r + '" ht="' + ht + '" customHeight="1">' + celulas.join('') + '</row>'); };
+    const faixa = (r, c1, c2, s, v) => { const out = []; for (let c = c1; c <= c2; c++) out.push(xlCel(xlCol(c) + r, s, c === c1 ? v : null)); if (c2 > c1) merges.push(xlCol(c1) + r + ':' + xlCol(c2) + r); return out; };
+    const vazios = (r, c1, c2, s) => { const out = []; for (let c = c1; c <= c2; c++) out.push(xlCel(xlCol(c) + r, s, null)); return out; };
+
+    // ---- cabeçalho (mesmo do PDF) ----
+    linha(1, 4, vazios(1, 0, NC - 1, S.barra));
+    linha(2, 34, [].concat(vazios(2, 0, 1, S.padrao), faixa(2, 2, 7, S.titulo, ctx.titulo), vazios(2, 8, 8, S.padrao), [xlCel('J2', S.rev, ctx.revisao ? 'Revisão ' + ctx.revisao : '')]));
+    linha(3, 14, [].concat(vazios(3, 0, 1, S.padrao), faixa(3, 2, 7, S.sub, 'Relatório de pendências · Hotel Sofitel Ipanema · ' + nomeDaObra()), vazios(3, 8, 8, S.padrao), [xlCel('J3', S.data, ctx.dataHora)]));
+    linha(4, 8, []);
+    linha(5, 18, [].concat([xlCel('A5', S.rotulo, 'Filtro')], faixa(5, 1, 7, S.filtro, filtro || 'Todos'), faixa(5, 8, 9, S.rotulo, pdfNum(itens.length) + (itens.length === 1 ? ' item' : ' itens'))));
+    linha(6, 8, []);
+    const grupos = [[0, 2], [3, 5], [6, 7], [8, 9]];
+    const r7 = [], r8 = [], r9 = [];
+    cartoes.forEach((cd, i) => {
+      const [a, b] = grupos[i];
+      r7.push.apply(r7, faixa(7, a, b, cd.destaque ? S.heroRot : S.cardRot, cd.rotulo));
+      r8.push.apply(r8, faixa(8, a, b, cd.destaque ? S.heroVal : (cd.cor === C.az ? S.val_az : (cd.cor === C.vd ? S.val_vd : S.val_ink)), Number(cd.valor) || 0));
+      r9.push.apply(r9, faixa(9, a, b, cd.destaque ? S.heroSub : S.cardSub, cd.sub));
+    });
+    linha(7, 16, r7); linha(8, 28, r8); linha(9, 14, r9);
+    linha(10, 8, []);
+    linha(11, 16, [].concat(faixa(11, 0, 3, S.andTit, externo ? 'Andamento' : ((document.getElementById('filtro-item-andar') || {}).value ? 'Andamento do andar' : 'Andamento')),
+      faixa(11, 4, 9, S.andDir, pdfPct(aw, itens.length) + '% executado pela AW  ·  ' + pdfNum(ab) + ' em aberto  ·  ' + pdfPct(iac, itens.length) + '% validado gestão AW')));
+    const runsPrio = [];
+    ['BLOQUEADO', 'PENDENTE', 'LIBERADO_PEND', 'EXECUTADO', 'CONCLUIDO'].forEach((k) => {
+      const pp = PDF_PRIO[k];
+      if (runsPrio.length) runsPrio.push(['     ·     ', { cor:C.faint, sz:8.5 }]);
+      runsPrio.push([pp.curto + '  ', { cor:pp.fg, sz:8.5 }], [pdfNum(prioridades[k] || 0), { cor:pp.fg, sz:8.5, b:true }]);
+    });
+    linha(12, 16, [].concat([xlCel('A12', S.rotulo, 'Prioridades')], faixa(12, 1, 9, S.prios, { runs: runsPrio })));
+    linha(13, 8, []);
+    const CAB = 14;
+    linha(CAB, 22, cols.map((c, i) => xlCel(xlCol(i) + CAB, c.c ? S.cabC : S.cab, c.t)));
+
+    // ---- linhas dos itens ----
+    const COR_FLUXO = { normal: C.ink2, nome: C.ink2, muted: C.muted, aviso: C.am, novo: [221,107,30], azul: C.az, vm: C.vm };
+    const nLin = (t, porLinha) => String(t || '').split('\n').reduce((s, p) => s + Math.max(1, Math.ceil(p.length / porLinha)), 0);
+    const midia = [], pics = [];
+    itens.forEach((it, i) => {
+      const r = CAB + 1 + i, ac = acompanhamento[it.id] || {}, RT = rotulosTelaDoItem(it);
+      const local = it.tipo === 'APTO' ? String(it.quarto) : labelTipo(it.tipo);
+      const disc = disciplinaEfetiva(it) || '—', forn = fornecedorEfetivo(it);
+      const discNota = ac.disciplinaOverride ? 'reclassificada' : null, fornNota = ac.fornecedorOverride ? 'editado' : (forn ? 'padrão' : null);
+      const corSelo = RT.origemCod === 'SOFITEL' ? [124,82,170] : (RT.origemCod === 'AW' ? C.az : C.muted);
+      const origem = { runs: [[RT.origem + (RT.nc ? ' ?' : ''), { b:true, cor:corSelo, sz:8.5 }]] };
+      if (RT.rev) origem.runs.push(['\n' + RT.rev, { cor:C.faint, sz:7.5 }]);
+      if (RT.novoTag) origem.runs.push(['\n' + RT.novoTag, { cor:[221,107,30], sz:7.5 }]);
+      if (RT.herdado) origem.runs.push(['\n' + RT.herdado, { cor:C.faint, sz:7 }]);
+      const prioEst = ac.iacOkEm ? S.p_vd : (it.status === 'VM' ? S.p_vm : (it.status === 'AM' ? S.p_am : S.p_vd));
+      const prioCor = ac.iacOkEm ? C.vd : (it.status === 'VM' ? C.vm : (it.status === 'AM' ? C.am : C.vd));
+      const prio = { runs: [[RT.prioTexto, { b:true, cor:prioCor }]] };
+      if (ac.reincidencias) prio.runs.push(['\n↺ Reincidência' + (ac.reincidencias > 1 ? ' ' + ac.reincidencias + '×' : ''), { cor:C.vm, sz:7.5 }]);
+      let fTxt, fEst, fCor;
+      if (ac.iacOkEm){ fTxt = 'Validado gestão'; fEst = S.f_vd; fCor = C.vd; }
+      else if (conferirNoQuarto(it)){ fTxt = 'Conferir no quarto'; fEst = S.f_conf; fCor = C.az; }
+      else if (ac.awExecEm){ fTxt = 'Executado AW'; fEst = S.f_aw; fCor = C.az; }
+      else { fTxt = 'Em aberto'; fEst = S.f_aberto; fCor = C.ink; }
+      const fluxo = { runs: [[fTxt, { b:true, cor:fCor }]].concat(RT.fluxo.map((l) => ['\n' + l.t, { cor: COR_FLUXO[l.tipo] || C.ink2, sz: l.tipo === 'muted' ? 7.5 : 8 }])) };
+      const desc = it.desc || '—';
+      const ht = Math.min(409, Math.max(76,
+        10 + nLin(desc, 70) * 11.5,
+        10 + (1 + RT.fluxo.length) * 11 + RT.fluxo.reduce((s, l) => s + (l.t.length > 34 ? 11 : 0), 0),
+        10 + (nLin(disc, 20) + (discNota ? 1 : 0)) * 11.5,
+        10 + (nLin(forn || '—', 23) + (fornNota ? 1 : 0)) * 11.5));
+      const temFoto = !!fotos[i], nFotos = (it.fotos || []).length;
+      linha(r, Math.round(ht * 4) / 4, [
+        xlCel('A' + r, S.num, String(it.id)),
+        xlCel('B' + r, S.cw, origem),
+        xlCel('C' + r, S.cw, nomeAndar(it.andar)),
+        xlCel('D' + r, S.cw, { runs: [[local, {}]].concat(RT.rvLocal ? [['\n' + RT.rvLocal, { cor:C.faint, sz:7.5 }]] : []) }),
+        xlCel('E' + r, S.lw, { runs: [[disc, {}]].concat(discNota ? [['\n' + discNota, { cor:C.faint, sz:7.5 }]] : []) }),
+        xlCel('F' + r, S.lw, { runs: [[forn || '—', {}]].concat(fornNota ? [['\n' + fornNota, { cor:C.faint, sz:7.5 }]] : []) }),
+        xlCel('G' + r, prioEst, prio),
+        xlCel('H' + r, S.desc, desc),
+        temFoto ? xlCel('I' + r, S.fotoMais, nFotos > 1 ? '+' + (nFotos - 1) + ' ' : '') : xlCel('I' + r, S.fotoSem, nFotos ? 'foto indisponível' : 'sem foto'),
+        xlCel('J' + r, fEst, fluxo)
+      ]);
+      if (temFoto){
+        midia.push(fotos[i]);
+        const rowPx = Math.round(ht * 4 / 3), oy = Math.max(2, Math.round((rowPx - FH) / 2)), ox = 8;
+        pics.push({ col:8, row:r - 1, ox, oy, w:FW, h:FH, img: midia.length, nome: 'Foto ' + it.id, link: urlDaFoto(it.fotos[0]) });
+      }
+    });
+    const ultima = CAB + itens.length;
+
+    // ---- logos (como no cabeçalho do PDF) ----
+    const logos = pdfLogos(), logoPics = [];
+    const ancoraAbs = (x, y, w, h) => {
+      const ponto = (tam, v) => { let i = 0; while (i < tam.length - 1 && v >= tam[i]){ v -= tam[i]; i++; } return [i, Math.max(0, Math.round(v))]; };
+      const rowPx = alturas.slice(0, 6).map((a) => Math.round((a || 15) * 4 / 3));
+      const [c1, x1] = ponto(colPx, x), [r1, y1] = ponto(rowPx, y), [c2, x2] = ponto(colPx, x + w), [r2, y2] = ponto(rowPx, y + h);
+      return { c1, x1, r1, y1, c2, x2, r2, y2 };
+    };
+    if (logos.sofitel){ const b = xlBytesDeDataUrl(logos.sofitel.src); if (b){ midia.push(b); const lh = 30, lw = Math.round(lh * (logos.sofitel.ratio || 2.7)); logoPics.push(Object.assign(ancoraAbs(8, 13, lw, lh), { img: midia.length, nome:'Sofitel', w:lw, h:lh, png:true })); } }
+    if (logos.aw){ const b = xlBytesDeDataUrl(logos.aw.src); if (b){ midia.push(b); const x = logos.sofitel ? 8 + Math.round(30 * (logos.sofitel.ratio || 2.7)) + 10 : 8; logoPics.push(Object.assign(ancoraAbs(x, 11, 34, 34), { img: midia.length, nome:'AW', w:34, h:34, png:true })); } }
+
+    // ---- desenho (fotos e logos) ----
+    const relsDesenho = [];
+    const relImg = (n, png) => { const id = 'rIdI' + n; relsDesenho.push('<Relationship Id="' + id + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/imagem' + n + (png ? '.png' : '.jpeg') + '"/>'); return id; };
+    let idPic = 2;
+    const pic = (from, to, editAs, img, nome, w, h, link, png) => {
+      const rEmb = relImg(img, png);
+      let rLink = '';
+      if (link){ rLink = 'rIdL' + img; relsDesenho.push('<Relationship Id="' + rLink + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="' + xlEsc(link) + '" TargetMode="External"/>'); }
+      const id = idPic++;
+      return '<xdr:twoCellAnchor editAs="' + editAs + '"><xdr:from><xdr:col>' + from[0] + '</xdr:col><xdr:colOff>' + from[1] * 9525 + '</xdr:colOff><xdr:row>' + from[2] + '</xdr:row><xdr:rowOff>' + from[3] * 9525 + '</xdr:rowOff></xdr:from>' +
+        '<xdr:to><xdr:col>' + to[0] + '</xdr:col><xdr:colOff>' + to[1] * 9525 + '</xdr:colOff><xdr:row>' + to[2] + '</xdr:row><xdr:rowOff>' + to[3] * 9525 + '</xdr:rowOff></xdr:to>' +
+        '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="' + id + '" name="' + xlEsc(nome) + '"' + (link ? ' descr="Clique para abrir a foto"' : '') + '>' + (rLink ? '<a:hlinkClick r:id="' + rLink + '"/>' : '') + '</xdr:cNvPr><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>' +
+        '<xdr:blipFill><a:blip r:embed="' + rEmb + '"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>' +
+        '<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + w * 9525 + '" cy="' + h * 9525 + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>';
+    };
+    const ancoras = logoPics.map((l) => pic([l.c1, l.x1, l.r1, l.y1], [l.c2, l.x2, l.r2, l.y2], 'oneCell', l.img, l.nome, l.w, l.h, null, true))
+      .concat(pics.map((p) => pic([p.col, p.ox, p.row, p.oy], [p.col, p.ox + p.w, p.row, p.oy + p.h], 'twoCell', p.img, p.nome, p.w, p.h, p.link, false)));
+    const desenho = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' + ancoras.join('') + '</xdr:wsDr>';
+
+    // ---- planilha ----
+    const nomeAba = externo ? 'Lista' : 'Itens';
+    const rodape = 'Checklist · AW — Sofitel Ipanema · ' + nomeDaObra();
+    const planilha = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:' + ULT + ultima + '"/>' +
+      '<sheetViews><sheetView workbookViewId="0" showGridLines="0"><selection activeCell="A' + (CAB + 1) + '" sqref="A' + (CAB + 1) + '"/></sheetView></sheetViews>' +
+      '<sheetFormatPr defaultRowHeight="15"/><cols>' + cols.map((c, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + c.w + '" customWidth="1"/>').join('') + '</cols>' +
+      '<sheetData>' + linhasXml.join('') + '</sheetData>' +
+      '<autoFilter ref="A' + CAB + ':' + ULT + ultima + '"/>' +
+      '<mergeCells count="' + merges.length + '">' + merges.map((m) => '<mergeCell ref="' + m + '"/>').join('') + '</mergeCells>' +
+      '<printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.6" header="0.3" footer="0.3"/>' +
+      '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
+      '<headerFooter><oddFooter>' + xlEsc('&L&8' + rodape.replace(/&/g, '&&') + '&R&8Página &P de &N') + '</oddFooter></headerFooter>' +
+      '<drawing r:id="rId1"/></worksheet>';
+    const pasta = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="28800" windowHeight="15000"/></bookViews><sheets><sheet name="' + nomeAba + '" sheetId="1" r:id="rId1"/></sheets>' +
+      '<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">' + nomeAba + '!$A$' + CAB + ':$' + ULT + '$' + ultima + '</definedName>' +
+      '<definedName name="_xlnm.Print_Titles" localSheetId="0">' + nomeAba + '!$' + CAB + ':$' + CAB + '</definedName></definedNames></workbook>';
+
+    const zip = new JSZip(), arq = (n, d, o) => zip.file(n, d, Object.assign({ createFolders:false }, o || {}));
+    arq('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+      '<Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/>' +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+      '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+      '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>');
+    arq('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+    arq('xl/workbook.xml', pasta);
+    arq('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+    arq('xl/styles.xml', E.xml());
+    arq('xl/worksheets/sheet1.xml', planilha);
+    arq('xl/worksheets/_rels/sheet1.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>');
+    arq('xl/drawings/drawing1.xml', desenho);
+    arq('xl/drawings/_rels/drawing1.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + relsDesenho.join('') + '</Relationships>');
+    const pngs = new Set(logoPics.map((l) => l.img));
+    midia.forEach((b, i) => arq('xl/media/imagem' + (i + 1) + (pngs.has(i + 1) ? '.png' : '.jpeg'), b, { compression:'STORE' }));
+    const blob = await zip.generateAsync({ type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', compression:'DEFLATE', compressionOptions:{ level:6 } });
+    const nome = externo ? String(listaPronta.arquivo || (NOME_APP_ARQUIVO + ' - ' + (listaPronta.titulo || 'Itens'))).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx'
+      : nomeArquivoPdf('Itens', filtro).replace(/\.pdf$/i, '.xlsx');
+    if (externo) esconderBannerProgresso();
+    await compartilharOuBaixarArquivo(blob, nome, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      (t) => { if (externo){ if (t) avisoFlutuante(t, 'ok'); } else if (statusEl) statusEl.textContent = t ? t + ' · ' + itens.length + ' itens, ' + pics.length + ' fotos' : ''; });
+  } finally {
+    if (externo) esconderBannerProgresso();
+  }
+}
+
 /* RESGATE DO APARELHO (07/11): às 17:44 de 07/11 um "Não é novo" em massa reescreveu itens sem as baixas.
    Aparelhos que não abriram o app depois disso ainda guardam a cópia antiga. Na 1ª abertura desta versão,
    ANTES de atualizar os dados, o app compara a cópia do aparelho com o banco e devolve só o que sumiu
@@ -17420,6 +17838,7 @@ async function iniciar(){
   document.getElementById('btn-foco-andar').addEventListener('click', abrirFocoAndar);
   document.getElementById('btn-pdf-liberados').addEventListener('click', exportarRelatorioLiberados);
   document.getElementById('btn-pdf-itens').addEventListener('click', exportarItensPdf);
+  { const bx = document.getElementById('btn-excel-itens'); if (bx) bx.addEventListener('click', () => { bx.disabled = true; exportarItensExcel().catch((e) => { const st = document.getElementById('status-pdf-itens'); if (st) st.textContent = 'Não consegui gerar o Excel: ' + (e.message || e); }).finally(() => { bx.disabled = false; }); }); }
   document.getElementById('btn-pdf-visao-geral').addEventListener('click', () => exportarVisaoGeralPdf());
   document.getElementById('btn-pdf-consolidado').addEventListener('click', gerarPdfConsolidado);
   document.getElementById('btn-pdf-visao-geral-nav').addEventListener('click', () => exportarVisaoGeralPdf());
