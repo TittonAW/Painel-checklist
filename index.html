@@ -1468,6 +1468,7 @@ html.modo-ff #btn-chat, html.modo-ff #painel-chat, html.modo-ff #barra-voltar, h
       <button class="btn fantasma" id="btn-limpar-filtro-quartos">Limpar filtros</button>
       <button class="btn fantasma" id="btn-filtro-multi-q" type="button" title="Vários andares e várias situações ao mesmo tempo">Filtrar seleção</button>
       <button class="btn fantasma" id="btn-pdf-quartos">Gerar PDF</button>
+      <button class="btn fantasma" id="btn-pdf-abertos-quarto" title="Para a operação: em cada andar, uma página por andar, todos os quartos e áreas — para conferência (com os fornecedores) ou sem necessidade de conferência (sem histórico)">PDF em aberto por quarto</button>
       <button class="btn fantasma" id="btn-pdf-liberados" title="Relatório pro cliente: ambientes liberados p/ operação, itens em aberto e previsão de conclusão">PDF liberados p/ operação</button>
       <button class="btn primario" id="btn-foco-andar">🎯 Foco em finalizar</button>
     </div>
@@ -1525,6 +1526,7 @@ html.modo-ff #btn-chat, html.modo-ff #painel-chat, html.modo-ff #barra-voltar, h
         <option value="naCobrarSof">Sofitel não aceitou: cobrar Sofitel</option>
         <option value="albaFalta" data-alba hidden disabled>Lista Alba: falta fazer</option>
         <option value="albaExec" data-alba hidden disabled>Lista Alba: já executado AW</option>
+        <option value="albaConferir" data-alba hidden disabled>Lista Alba: AW vai conferir no quarto</option>
         <option value="albaFora" data-alba hidden disabled>Aceito pela Alba (fora da lista)</option>
       </select>
       <select id="filtro-item-programacao">
@@ -1992,7 +1994,7 @@ async function contarDocsNoBanco(colMapeada){
    (ao abrir, ao voltar pra tela e a cada 5 min) e, se mudou, recarrega sozinho num momento
    seguro — ninguém precisa de Ctrl+Shift+R nem reinstalar o app. O nome da pessoa fica
    guardado no aparelho e não se perde na atualização. */
-const VERSAO_APP = '2026-12-18.359';
+const VERSAO_APP = '2026-12-21.361';
 /* MODO DE TESTE: abrir o endereço com ?teste=1 no final. Tudo que o painel lê e grava vai
    para coleções separadas ("teste_…") no mesmo banco — a equipe, no endereço normal, não vê
    nada. Os dados de teste são uma cópia da obra feita por um comando no Supabase. */
@@ -6440,7 +6442,8 @@ async function renderResumoGeral(recarregarHistorico){
       return '<div class="grupo-label grupo-alba">Lista final da Alba · ' + dia + '</div><div class="resumo-grid" style="margin-bottom:22px;">' +
         '<div class="stat"><div class="valor">'+n(ra.naLista)+'</div><div class="rotulo">Lista da Alba</div><div class="pct-sub">o que a Alba diz que tem que fazer nesta obra</div></div>' +
         '<div class="stat am clicavel" data-ir="itens-fluxo" data-fluxo="albaFalta"><div class="valor">'+n(ra.falta)+'</div><div class="rotulo">Alba · falta fazer</div><div class="pct-sub">em aberto aqui e na lista: o foco</div></div>' +
-        '<div class="stat aw clicavel" data-ir="itens-fluxo" data-fluxo="albaExec"><div class="valor">'+n(ra.exec)+'</div><div class="rotulo">Alba · já executado AW</div><div class="pct-sub">na lista, com baixa da AW</div></div>' +
+        '<div class="stat aw clicavel" data-ir="itens-fluxo" data-fluxo="albaExec"><div class="valor">'+n(ra.exec)+'</div><div class="rotulo">Alba · já executado AW</div><div class="pct-sub">na lista, com baixa da AW' + (ra.conferir ? ' · ' + n(ra.conferir) + ' a conferir' : '') + '</div></div>' +
+        (ra.conferir ? '<div class="stat pronto clicavel" data-ir="itens-fluxo" data-fluxo="albaConferir"><div class="valor">'+n(ra.conferir)+'</div><div class="rotulo">AW vai conferir no quarto</div><div class="pct-sub">a equipe vai revalidar em campo</div></div>' : '') +
         '<div class="stat alba-fora clicavel" data-ir="itens-fluxo" data-fluxo="albaFora"><div class="valor">'+n(ra.fora)+'</div><div class="rotulo">Aceito pela Alba</div><div class="pct-sub">fora da lista: saiu do em aberto</div></div>' +
       '</div>'; })() +
     '<div class="grupo-label">Andamento dos itens</div>' +
@@ -6938,7 +6941,8 @@ function resumoAlba(){
   const naLista = itensRevisaoAtual.filter(naListaAlba);
   const falta = naLista.filter((it) => pendenteNaIac(it) && estaEmAberto(it)).length;
   const numerosDaObra = new Set(naLista.map(numeroDoItem));
-  return { naLista: naLista.length, falta, exec: naLista.length - falta, fora: itensAceitosAlba.length,
+  const conferir = naLista.filter((it) => !(pendenteNaIac(it) && estaEmAberto(it)) && naListaConferir(it)).length;
+  return { naLista: naLista.length, falta, exec: naLista.length - falta, conferir, fora: itensAceitosAlba.length,
     numerosLista: corteAlba.lista.length, numerosObra: numerosDaObra.size, em: corteAlba.em, por: corteAlba.por, rev: corteAlba.rev };
 }
 /* ---------- leitura da planilha da Alba: só o número do item ---------- */
@@ -8813,6 +8817,7 @@ function passaFluxo(it, f){
   if (f === 'faltaFazer') return FALTA_FAZER.some((k) => passaFluxo(it, k));
   if (f === 'albaFalta') return naListaAlba(it) && pendenteNaIac(it) && estaEmAberto(it);
   if (f === 'albaExec') return naListaAlba(it) && !(pendenteNaIac(it) && estaEmAberto(it));
+  if (f === 'albaConferir') return naListaAlba(it) && !(pendenteNaIac(it) && estaEmAberto(it)) && naListaConferir(it);
   if (f === 'awExec') return baixaDaAW(it);
   if (f === 'iacOk') return !!(a && a.iacOkEm);
   if (f === 'emAberto') return (it.status === 'VM' || it.status === 'AM') && estaEmAberto(it) && !novoForaDoAberto(it);
@@ -8834,7 +8839,7 @@ function abrirFiltroMultiplo(){
     ['Falta fazer', ['emAberto', 'novosAvaliar', 'novosAceitos', 'conferirQuarto']],
     ['Não aceitos', ['naoBaixadoIac', 'naFalta', 'naCobrar', 'naoBaixadoSof', 'naFaltaSof', 'naCobrarSof']],
     ['Já concluído', ['awExec', 'iacOk']],
-    ['Lista da Alba', ['albaFalta', 'albaExec']],
+    ['Lista da Alba', ['albaFalta', 'albaExec', 'albaConferir']],
   ];
   const usados = new Set(GRUPOS_FLUXO.flatMap((g) => g[1]));
   const gruposComOutros = GRUPOS_FLUXO.concat([['Outros', fluxos.map((f) => f[0]).filter((v) => !usados.has(v))]]);
@@ -8935,7 +8940,7 @@ function obterItensFiltrados(){
     itens = itens.filter((it) => {
       const a = acompanhamento[it.id];
       if (filtroProgressoSelect === 'faltaFazer') return passaFluxo(it, 'faltaFazer');
-      if (filtroProgressoSelect === 'albaFalta' || filtroProgressoSelect === 'albaExec') return passaFluxo(it, filtroProgressoSelect);
+      if (filtroProgressoSelect === 'albaFalta' || filtroProgressoSelect === 'albaExec' || filtroProgressoSelect === 'albaConferir') return passaFluxo(it, filtroProgressoSelect);
       if (filtroProgressoSelect === 'albaFora') return true;
       if (filtroProgressoSelect === 'awExec') return baixaDaAW(it); // sem as cópias "a conferir"
       if (filtroProgressoSelect === 'iacOk') return a && a.iacOkEm;
@@ -15909,6 +15914,9 @@ function pdfCabecalho(doc, ctx){
     pdfTxt(doc, x+11, top+47, cd.sub, 6.8, cd.destaque ? PDF_COR.heroSub : PDF_COR.faint);
   });
 
+  // faixa própria no lugar do andamento (só quem passa ctx.faixa; os outros PDFs não mudam)
+  if (typeof ctx.faixa === 'function'){ ctx.faixa(doc, M, PW - 2*M); return 214; }
+
   // andamento
   const a = ctx.andamento, bw = PW - 2*M;
   pdfTxt(doc, M, 166, ctx.tituloAndamento, 8.5, PDF_COR.ink2);
@@ -15969,7 +15977,7 @@ function pdfTabelaPaginada(doc, ctx, colunas, linhas){
     colunas.forEach((c) => pdfTxt(doc, M + c.x, top + 17, c.rotulo, 7.5, c.cor || PDF_COR.muted, c.align));
     let y = top + HEAD;
     pag.forEach((ln) => {
-      pdfDraw(doc, PDF_COR.line); doc.setLineWidth(0.5); doc.line(M, y, M+CW, y);
+      if (!ln.semLinha){ pdfDraw(doc, PDF_COR.line); doc.setLineWidth(0.5); doc.line(M, y, M+CW, y); }
       ln.desenhar(doc, M, y);
       y += ln.altura;
     });
@@ -17030,6 +17038,158 @@ async function exportarQuartosPdf(){
   await compartilharOuBaixarPdf(doc.output('blob'), nomeArquivoPdf('Quartos e áreas', ctx.filtro), statusEl);
 }
 
+/* ===================== PDF PARA A OPERAÇÃO: MAPA DOS QUARTOS, EM ABERTO AGORA =====================
+   Só o que está em aberto AGORA, sem histórico (nada de total desde o início, AW ou IAC). Em cada
+   andar, TODOS os quartos e áreas em quadrinhos: verde = sem pendência; os que têm item em aberto
+   mostram quantos e as etiquetas de fornecedor (como na tela Quartos & áreas). Respeita só o filtro
+   de andar da tela. Os números são os mesmos da coluna "Aberto" da tela. A tela não muda. */
+async function exportarAbertosPorQuartoPdf(){
+  const statusEl = document.getElementById('status-pdf-quartos');
+  if (!jsPdfDisponivel()){ statusEl.textContent = 'PDF indisponível no momento (biblioteca não carregou) — tente recarregar a página.'; return; }
+  const fA = (document.getElementById('filtro-andar') || {}).value;
+  const soAndares = fA ? [Number(fA)] : ((filtroMultiQ && filtroMultiQ.andares.length) ? filtroMultiQ.andares.map(Number) : null);
+  // todos os ambientes: os da revisão aberta + os que já fecharam (mesma base dos totais da tela)
+  const amb = new Map();
+  const add = (andar, tipo, quarto) => {
+    const k = chaveUniverso(andar, tipo, quarto);
+    if (!amb.has(k)) amb.set(k, { andar: Number(andar), tipo, quarto, label: String(localLabel({ andar: Number(andar), tipo, quarto })).replace(/\u00A0/g, ' '), abertos: [] });
+    return amb.get(k);
+  };
+  agruparPorLocal(itensRevisaoAtual).forEach((l) => { add(l.andar, l.tipo, l.quarto).abertos = l.itens.filter((it) => contaNoTotal(it) && estaEmAberto(it)); });
+  try{
+    if (universoAmb && universoAmb.mapa) Object.keys(universoAmb.mapa).forEach((k) => {
+      const [a, tipo, q] = k.split('|'), andar = Number(a), quarto = q === '' ? null : Number(q);
+      if (andaresConhecidos.indexOf(andar) === -1 && !andaresNestaRevisao.has(andar)) return;
+      if (!(totalDoAmbiente(andar, tipo, quarto) > 0)) return;
+      add(andar, tipo, quarto);
+    });
+  }catch(e){ console.warn('mapa dos quartos: universo', e); }
+  const ordem = (x) => x.tipo === 'APTO' ? '0' + String(x.quarto).padStart(6, '0') : '1' + x.label;
+  const lista = Array.from(amb.values()).filter((x) => !soAndares || soAndares.indexOf(x.andar) !== -1)
+    .sort((a, b) => (b.andar - a.andar) || ordem(a).localeCompare(ordem(b), 'pt-BR', { numeric:true }));
+  if (!lista.length){ statusEl.textContent = 'Nenhum quarto ou área com esse filtro de andar.'; return; }
+  statusEl.textContent = 'Gerando PDF…';
+  const fornDe = (itens) => Array.from(itens.reduce((m, it) => { const f = fornecedorEfetivo(it) || 'Sem fornecedor'; m.set(f, (m.get(f) || 0) + 1); return m; }, new Map()).entries())
+    .sort((p, q) => q[1] - p[1] || p[0].localeCompare(q[0], 'pt-BR'));
+  const andares = [];
+  lista.forEach((x) => {
+    let a = andares.find((y) => y.andar === x.andar);
+    if (!a){ a = { andar: x.andar, itens: 0, amb: [], com: 0 }; andares.push(a); }
+    a.amb.push(x); a.itens += x.abertos.length; if (x.abertos.length) a.com++;
+  });
+  const total = andares.reduce((s, a) => s + a.itens, 0), nCom = lista.filter((x) => x.abertos.length).length, nSem = lista.length - nCom;
+  const nForn = fornDe(lista.flatMap((x) => x.abertos)).length;
+  const ra = (typeof resumoAlba === 'function') ? resumoAlba() : null;
+  let andarDaPagina = null;
+  const ctx = Object.assign(pdfContextoBase('Quartos · para conferência'), {
+    filtro: [ra ? 'Lista final da Alba · corte de ' + new Date(ra.em).toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit' }) : '',
+      soAndares ? soAndares.map((a) => nomeAndar(a)).join(', ') : ''].filter(Boolean).join(' · ') || 'Todos os andares',
+    contagem: lista.length + (lista.length === 1 ? ' quarto ou área' : ' quartos e áreas'),
+    cartoes: [
+      { rotulo:'Em aberto agora', valor: total, sub:'itens para conferir', destaque:true },
+      { rotulo:'Para conferência', valor: nCom, sub:'quartos e áreas para entrar e conferir', cor: PDF_COR.am },
+      { rotulo:'Sem necessidade de conferência', valor: nSem, sub:'quartos e áreas sem item em aberto', cor: PDF_COR.lib },
+      { rotulo:'Fornecedores', valor: nForn, sub:'com item em aberto' }
+    ],
+    // no lugar da barra de andamento (histórico): quanto está em aberto em cada andar
+    faixa: (doc, x0, w) => {
+      pdfTxt(doc, x0, 166, 'Em aberto por andar', 8.5, PDF_COR.ink2);
+      pdfTxt(doc, x0 + w, 166, pdfNum(total) + ' itens a conferir em ' + nCom + ' quartos e áreas', 7.5, PDF_COR.muted, 'right');
+      const gap = 5, n = andares.length, cw = Math.min(70, (w - (n - 1) * gap) / n), maior = Math.max.apply(null, andares.map((a) => a.itens));
+      andares.forEach((a, i) => {
+        const x = x0 + i * (cw + gap), zero = !a.itens, forte = !zero && a.itens >= Math.max(20, maior * 0.5), daPagina = a.andar === andarDaPagina;
+        if (daPagina){
+          // o andar desta página fica marcado na cor de destaque
+          pdfFill(doc, PDF_COR.acc); doc.roundedRect(x, 173, cw, 34, 6, 6, 'F');
+          pdfTxt(doc, x + cw / 2, 183, nomeAndar(a.andar), 6.8, PDF_COR.white, 'center');
+          pdfTxt(doc, x + cw / 2, 199, pdfNum(a.itens), 12, PDF_COR.white, 'center');
+          return;
+        }
+        pdfFill(doc, zero ? PDF_COR.libs : (forte ? PDF_COR.ams : PDF_COR.paper)); doc.roundedRect(x, 173, cw, 34, 6, 6, 'F');
+        pdfTxt(doc, x + cw / 2, 183, nomeAndar(a.andar), 6.8, PDF_COR.muted, 'center');
+        pdfTxt(doc, x + cw / 2, 199, pdfNum(a.itens), 12, zero ? PDF_COR.lib : (forte ? PDF_COR.am : PDF_COR.ink), 'center');
+      });
+    }
+  });
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation:'landscape', unit:'pt', format:'a4' });
+  const CW = doc.internal.pageSize.getWidth() - 2 * PDF_M, P = 10, G = 6, COLS = 5, FH = 24;
+  const cw = (CW - 2 * P - (COLS - 1) * G) / COLS, TS = 6.8, TH = 12, LMAX = 2;
+  // etiquetas de fornecedor de cada quadrinho, quebradas em até 2 linhas (o resto vira "+N")
+  const montarTags = (x) => {
+    const tags = fornDe(x.abertos).map(([f, n]) => { const t = pdfCaber(doc, f, TS, cw - 40) + ' ' + n; return { t, w: pdfLarg(doc, t, TS) + 10 }; });
+    const linhas = [[]]; let usado = 0, i = 0;
+    for (; i < tags.length; i++){
+      const tg = tags[i], resto = tags.length - i - 1, reserva = (linhas.length === LMAX && resto) ? 24 : 0;
+      if (usado + tg.w + reserva > cw - 14){ if (linhas.length === LMAX) break; linhas.push([]); usado = 0; }
+      linhas[linhas.length - 1].push(tg); usado += tg.w + 4;
+    }
+    if (i < tags.length) linhas[linhas.length - 1].push({ t: '+' + (tags.length - i), w: pdfLarg(doc, '+' + (tags.length - i), TS) + 10, mais: true });
+    return linhas;
+  };
+  const PH = doc.internal.pageSize.getHeight(), M = PDF_M, TOPO = 214, HEAD = 26, LIMITE = PH - 52;
+  const desenharAndar = (doc, cx, t, a, cont) => {
+    pdfFill(doc, PDF_COR.paper); doc.rect(cx + 0.6, t, CW - 1.2, FH, 'F');
+    const nomeA = nomeAndarLongo(a.andar) + (cont ? ' (continuação)' : ''), fa = fornDe(a.amb.flatMap((x) => x.abertos)).slice(0, 4).map(([fo, n]) => fo + ' ' + n).join(' · ');
+    pdfTxt(doc, cx + 14, t + 15.5, nomeA, 9.5, PDF_COR.ink);
+    const resumo = (a.itens ? pdfNum(a.itens) + (a.itens === 1 ? ' item em aberto' : ' itens em aberto') + '  ·  ' + a.com + ' para conferência  ·  ' : 'Nenhum item em aberto  ·  ') +
+      (a.amb.length - a.com) + ' sem necessidade de conferência' + (fa ? '  ·  ' + fa : '');
+    const xr = cx + 14 + pdfLarg(doc, nomeA, 9.5) + 10;
+    pdfTxt(doc, xr, t + 15.5, pdfCaber(doc, resumo, 7.5, cx + CW - 14 - xr), 7.5, PDF_COR.muted);
+  };
+  const desenharFileira = (doc, cx, t, fl) => {
+    fl.grupo.forEach((g, k) => {
+      const x0 = cx + P + k * (cw + G), y0 = t + 4, sem = !g.x.abertos.length;
+      pdfFill(doc, sem ? PDF_COR.libs : PDF_COR.white); pdfDraw(doc, sem ? PDF_COR.libs : PDF_COR.line); doc.setLineWidth(0.6);
+      doc.roundedRect(x0, y0, cw, fl.hCard, 6, 6, 'FD');
+      pdfTxt(doc, x0 + 8, y0 + 14, pdfCaber(doc, g.x.label, 9.5, cw - 70), 9.5, PDF_COR.ink);
+      if (sem){ pdfTxt(doc, x0 + 8, y0 + 28, pdfCaber(doc, 'Sem necessidade de conferência', 7.3, cw - 14), 7.3, PDF_COR.lib); return; }
+      const vm = g.x.abertos.filter((it) => it.status === 'VM').length;
+      pdfTxt(doc, x0 + cw - 8, y0 + 14, g.x.abertos.length + ' a conferir' + (vm ? ' · ' + vm + ' VM' : ''), 7.2, vm ? PDF_COR.vm : PDF_COR.am, 'right');
+      g.tags.forEach((ln, li) => {
+        let xx = x0 + 7;
+        const yy = y0 + 28 + li * TH;
+        ln.forEach((tg) => {
+          if (!tg.mais){ pdfFill(doc, PDF_COR.paper); doc.roundedRect(xx, yy - 8, tg.w, 11, 5.5, 5.5, 'F'); }
+          pdfTxt(doc, xx + 5, yy, tg.t, TS, tg.mais ? PDF_COR.muted : PDF_COR.ink2);
+          xx += tg.w + 4;
+        });
+      });
+    });
+  };
+  // uma página por andar, sempre com o cabeçalho completo (se um andar não couber, continua na página seguinte)
+  const paginas = [];
+  andares.forEach((a) => {
+    const fileiras = [];
+    for (let i = 0; i < a.amb.length; i += COLS){
+      const grupo = a.amb.slice(i, i + COLS).map((x) => ({ x, tags: x.abertos.length ? montarTags(x) : [] }));
+      fileiras.push({ grupo, hCard: 25 + Math.max(1, ...grupo.map((g) => g.tags.length)) * TH });
+    }
+    let atual = [], usado = HEAD + FH, cont = false;
+    fileiras.forEach((fl) => {
+      if (TOPO + usado + fl.hCard + 8 > LIMITE && atual.length){ paginas.push({ a, fileiras: atual, cont }); atual = []; usado = HEAD + FH; cont = true; }
+      atual.push(fl); usado += fl.hCard + 8;
+    });
+    paginas.push({ a, fileiras: atual, cont });
+  });
+  const legenda = 'Cada quadrinho é um quarto ou área do andar  ·  verde = sem necessidade de conferência  ·  etiquetas = fornecedor e itens a conferir';
+  paginas.forEach((pg, ip) => {
+    if (ip) doc.addPage();
+    andarDaPagina = pg.a.andar;
+    pdfCabecalho(doc, ctx);
+    const h = HEAD + FH + pg.fileiras.reduce((sm, fl) => sm + fl.hCard + 8, 0) + 4;
+    pdfFill(doc, PDF_COR.white); pdfDraw(doc, PDF_COR.line); doc.setLineWidth(0.8);
+    doc.roundedRect(M, TOPO, CW, h, 12, 12, 'FD');
+    pdfTxt(doc, M + 14, TOPO + 17, legenda, 7.5, PDF_COR.muted);
+    pdfDraw(doc, PDF_COR.line); doc.setLineWidth(0.5); doc.line(M, TOPO + HEAD, M + CW, TOPO + HEAD);
+    desenharAndar(doc, M, TOPO + HEAD, pg.a, pg.cont);
+    let y = TOPO + HEAD + FH;
+    pg.fileiras.forEach((fl) => { desenharFileira(doc, M, y, fl); y += fl.hCard + 8; });
+    pdfRodape(doc, ip + 1, paginas.length);
+  });
+  await compartilharOuBaixarPdf(doc.output('blob'), nomeArquivoPdf('Quartos - para conferencia', ctx.filtro), statusEl);
+}
+
 /* ESPELHO DA TELA: o que a aba Itens mostra em cada item, em texto, com as MESMAS regras da tela */
 function rotulosTelaDoItem(it){
   const ac = acompanhamento[it.id] || {};
@@ -17835,6 +17995,7 @@ async function iniciar(){
     exportarItensPdf({ itens: lista, titulo: 'Itens - IAC nao aceitou', filtro: 'IAC não aceitou: '+lista.length+' itens — '+nJ+' validados pela gestão (erro de planilha da IAC) · '+(lista.length-nJ)+' IAC sozinha (divergência de campo)' });
   });
   document.getElementById('btn-pdf-quartos').addEventListener('click', exportarQuartosPdf);
+  { const bq = document.getElementById('btn-pdf-abertos-quarto'); if (bq) bq.addEventListener('click', () => { bq.disabled = true; exportarAbertosPorQuartoPdf().catch((e) => { console.error('PDF em aberto por quarto', e); document.getElementById('status-pdf-quartos').textContent = 'Não consegui gerar o PDF: ' + (e.message || e); }).finally(() => { bq.disabled = false; }); }); }
   document.getElementById('btn-foco-andar').addEventListener('click', abrirFocoAndar);
   document.getElementById('btn-pdf-liberados').addEventListener('click', exportarRelatorioLiberados);
   document.getElementById('btn-pdf-itens').addEventListener('click', exportarItensPdf);
