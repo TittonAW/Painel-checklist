@@ -1463,7 +1463,7 @@ html.modo-ff #btn-chat, html.modo-ff #painel-chat, html.modo-ff #barra-voltar, h
         <option value="emAberto">Em aberto</option>
         <option value="awExec">Executado AW</option>
         <option value="iacOk">Validado gestão AW</option>
-        <option value="albaFalta" data-alba hidden disabled>Lista Alba: falta fazer</option>
+        <option value="albaFalta" data-alba hidden disabled>Em aberto · Alba</option>
       </select>
       <button class="btn fantasma" id="btn-limpar-filtro-quartos">Limpar filtros</button>
       <button class="btn fantasma" id="btn-filtro-multi-q" type="button" title="Vários andares e várias situações ao mesmo tempo">Filtrar seleção</button>
@@ -1495,7 +1495,7 @@ html.modo-ff #btn-chat, html.modo-ff #painel-chat, html.modo-ff #barra-voltar, h
     <div class="itens-fixos" id="itens-fixos">
     <div class="linha-toolbar">
       <button type="button" id="btn-voltar-itens" class="btn fantasma" hidden style="padding:8px 12px; white-space:nowrap;"></button>
-      <input type="text" id="busca-item" placeholder="Buscar por nº do item, disciplina ou descrição…" autocomplete="off">
+      <input type="text" id="busca-item" placeholder="Buscar por nº do item, disciplina, descrição ou quem deu baixa…" autocomplete="off">
       <select id="filtro-item-andar"><option value="">Todos os andares</option></select>
       <select id="filtro-item-ambiente"><option value="">Todos os ambientes</option></select>
       <select id="filtro-item-disciplina"><option value="">Todas as disciplinas</option></select>
@@ -1524,9 +1524,8 @@ html.modo-ff #btn-chat, html.modo-ff #painel-chat, html.modo-ff #barra-voltar, h
         <option value="naoBaixadoSof">Sofitel não aceitou</option>
         <option value="naFaltaSof">Sofitel não aceitou: falta analisar</option>
         <option value="naCobrarSof">Sofitel não aceitou: cobrar Sofitel</option>
-        <option value="albaFalta" data-alba hidden disabled>Lista Alba: falta fazer</option>
-        <option value="albaExec" data-alba hidden disabled>Lista Alba: já executado AW</option>
-        <option value="albaConferir" data-alba hidden disabled>Lista Alba: AW vai conferir no quarto</option>
+        <option value="albaFalta" data-alba hidden disabled>Em aberto · Alba</option>
+        <option value="albaExec" data-alba hidden disabled>Executado AW · Alba</option>
         <option value="albaFora" data-alba hidden disabled>Aceito pela Alba (fora da lista)</option>
       </select>
       <select id="filtro-item-programacao">
@@ -1994,7 +1993,7 @@ async function contarDocsNoBanco(colMapeada){
    (ao abrir, ao voltar pra tela e a cada 5 min) e, se mudou, recarrega sozinho num momento
    seguro — ninguém precisa de Ctrl+Shift+R nem reinstalar o app. O nome da pessoa fica
    guardado no aparelho e não se perde na atualização. */
-const VERSAO_APP = '2026-12-21.361';
+const VERSAO_APP = '2026-12-28.365';
 /* MODO DE TESTE: abrir o endereço com ?teste=1 no final. Tudo que o painel lê e grava vai
    para coleções separadas ("teste_…") no mesmo banco — a equipe, no endereço normal, não vê
    nada. Os dados de teste são uma cópia da obra feita por um comando no Supabase. */
@@ -6440,11 +6439,9 @@ async function renderResumoGeral(recarregarHistorico){
     (() => { const ra = resumoAlba(); if (!ra) return '';
       const n = (v) => Number(v || 0).toLocaleString('pt-BR'), dia = new Date(ra.em).toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit' });
       return '<div class="grupo-label grupo-alba">Lista final da Alba · ' + dia + '</div><div class="resumo-grid" style="margin-bottom:22px;">' +
-        '<div class="stat"><div class="valor">'+n(ra.naLista)+'</div><div class="rotulo">Lista da Alba</div><div class="pct-sub">o que a Alba diz que tem que fazer nesta obra</div></div>' +
-        '<div class="stat am clicavel" data-ir="itens-fluxo" data-fluxo="albaFalta"><div class="valor">'+n(ra.falta)+'</div><div class="rotulo">Alba · falta fazer</div><div class="pct-sub">em aberto aqui e na lista: o foco</div></div>' +
-        '<div class="stat aw clicavel" data-ir="itens-fluxo" data-fluxo="albaExec"><div class="valor">'+n(ra.exec)+'</div><div class="rotulo">Alba · já executado AW</div><div class="pct-sub">na lista, com baixa da AW' + (ra.conferir ? ' · ' + n(ra.conferir) + ' a conferir' : '') + '</div></div>' +
-        (ra.conferir ? '<div class="stat pronto clicavel" data-ir="itens-fluxo" data-fluxo="albaConferir"><div class="valor">'+n(ra.conferir)+'</div><div class="rotulo">AW vai conferir no quarto</div><div class="pct-sub">a equipe vai revalidar em campo</div></div>' : '') +
-        '<div class="stat alba-fora clicavel" data-ir="itens-fluxo" data-fluxo="albaFora"><div class="valor">'+n(ra.fora)+'</div><div class="rotulo">Aceito pela Alba</div><div class="pct-sub">fora da lista: saiu do em aberto</div></div>' +
+        '<div class="stat"><div class="valor">'+n(ra.naLista)+'</div><div class="rotulo">Itens totais · Alba</div><div class="pct-sub">o que a Alba diz que tem que fazer nesta obra</div></div>' +
+        '<div class="stat clicavel" data-ir="itens-fluxo" data-fluxo="albaFalta"><div class="valor">'+n(ra.falta)+'</div><div class="rotulo">Em aberto · Alba</div><div class="pct-sub">na lista e sem baixa</div></div>' +
+        '<div class="stat aw clicavel" data-ir="itens-fluxo" data-fluxo="albaExec"><div class="valor">'+n(ra.exec)+'</div><div class="rotulo">Executado AW · Alba</div><div class="pct-sub">na lista, com baixa da AW</div></div>' +
       '</div>'; })() +
     '<div class="grupo-label">Andamento dos itens</div>' +
     '<div class="resumo-grid">' +
@@ -8839,7 +8836,7 @@ function abrirFiltroMultiplo(){
     ['Falta fazer', ['emAberto', 'novosAvaliar', 'novosAceitos', 'conferirQuarto']],
     ['Não aceitos', ['naoBaixadoIac', 'naFalta', 'naCobrar', 'naoBaixadoSof', 'naFaltaSof', 'naCobrarSof']],
     ['Já concluído', ['awExec', 'iacOk']],
-    ['Lista da Alba', ['albaFalta', 'albaExec', 'albaConferir']],
+    ['Lista da Alba', ['albaFalta', 'albaExec']],
   ];
   const usados = new Set(GRUPOS_FLUXO.flatMap((g) => g[1]));
   const gruposComOutros = GRUPOS_FLUXO.concat([['Outros', fluxos.map((f) => f[0]).filter((v) => !usados.has(v))]]);
@@ -8979,7 +8976,8 @@ function obterItensFiltrados(){
     itens = itens.filter((it) =>
       it.id.toLowerCase().indexOf(busca)!==-1 ||
       (it.disciplina||'').toLowerCase().indexOf(busca)!==-1 ||
-      (it.desc||'').toLowerCase().indexOf(busca)!==-1
+      (it.desc||'').toLowerCase().indexOf(busca)!==-1 ||
+      String((acompanhamento[it.id] || {}).awExecPor || '').toLowerCase().indexOf(busca)!==-1
     );
   }
   if (filtroProgressoSelect !== 'conferirQuarto') itens.sort((a,b) => a.andar - b.andar || (a.status==='VM'?0:1) - (b.status==='VM'?0:1)); // "conferir": ordem da liberação
