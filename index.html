@@ -1526,6 +1526,7 @@ html.modo-ff #btn-chat, html.modo-ff #painel-chat, html.modo-ff #barra-voltar, h
         <option value="naCobrarSof">Sofitel não aceitou: cobrar Sofitel</option>
         <option value="albaFalta" data-alba hidden disabled>Em aberto · Alba</option>
         <option value="albaExec" data-alba hidden disabled>Executado AW · Alba</option>
+        <option value="albaExec18" data-alba hidden disabled>Executado AW · 18/12 · Alba</option>
         <option value="albaFora" data-alba hidden disabled>Aceito pela Alba (fora da lista)</option>
       </select>
       <select id="filtro-item-programacao">
@@ -1993,7 +1994,7 @@ async function contarDocsNoBanco(colMapeada){
    (ao abrir, ao voltar pra tela e a cada 5 min) e, se mudou, recarrega sozinho num momento
    seguro — ninguém precisa de Ctrl+Shift+R nem reinstalar o app. O nome da pessoa fica
    guardado no aparelho e não se perde na atualização. */
-const VERSAO_APP = '2026-12-28.365';
+const VERSAO_APP = '2026-12-28.367';
 /* MODO DE TESTE: abrir o endereço com ?teste=1 no final. Tudo que o painel lê e grava vai
    para coleções separadas ("teste_…") no mesmo banco — a equipe, no endereço normal, não vê
    nada. Os dados de teste são uma cópia da obra feita por um comando no Supabase. */
@@ -6437,11 +6438,12 @@ async function renderResumoGeral(recarregarHistorico){
     // UM bloco só, sem repetir número: cada informação aparece uma vez, sempre na situação ATUAL
     // na ordem do fluxo: aberto → AW executou → aguarda IAC → (reabre = reincidência)
     (() => { const ra = resumoAlba(); if (!ra) return '';
-      const n = (v) => Number(v || 0).toLocaleString('pt-BR'), dia = new Date(ra.em).toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit' });
+      const n = (v) => Number(v || 0).toLocaleString('pt-BR'), dia = new Date(albaInicio() || ra.em).toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit' });
       return '<div class="grupo-label grupo-alba">Lista final da Alba · ' + dia + '</div><div class="resumo-grid" style="margin-bottom:22px;">' +
         '<div class="stat"><div class="valor">'+n(ra.naLista)+'</div><div class="rotulo">Itens totais · Alba</div><div class="pct-sub">o que a Alba diz que tem que fazer nesta obra</div></div>' +
         '<div class="stat clicavel" data-ir="itens-fluxo" data-fluxo="albaFalta"><div class="valor">'+n(ra.falta)+'</div><div class="rotulo">Em aberto · Alba</div><div class="pct-sub">na lista e sem baixa</div></div>' +
-        '<div class="stat aw clicavel" data-ir="itens-fluxo" data-fluxo="albaExec"><div class="valor">'+n(ra.exec)+'</div><div class="rotulo">Executado AW · Alba</div><div class="pct-sub">na lista, com baixa da AW</div></div>' +
+        '<div class="stat aw clicavel" data-ir="itens-fluxo" data-fluxo="albaExec"><div class="valor">'+n(ra.exec)+'</div><div class="rotulo">Executado AW · Alba</div><div class="pct-sub">na lista, com baixa da AW (de qualquer data)</div></div>' +
+        '<div class="stat aw clicavel" data-ir="itens-fluxo" data-fluxo="albaExec18"><div class="valor">'+n(ra.execDepois)+'</div><div class="rotulo">Executado AW · ' + dia + ' · Alba</div><div class="pct-sub">baixa dada a partir de ' + dia + '</div></div>' +
       '</div>'; })() +
     '<div class="grupo-label">Andamento dos itens</div>' +
     '<div class="resumo-grid">' +
@@ -6939,7 +6941,8 @@ function resumoAlba(){
   const falta = naLista.filter((it) => pendenteNaIac(it) && estaEmAberto(it)).length;
   const numerosDaObra = new Set(naLista.map(numeroDoItem));
   const conferir = naLista.filter((it) => !(pendenteNaIac(it) && estaEmAberto(it)) && naListaConferir(it)).length;
-  return { naLista: naLista.length, falta, exec: naLista.length - falta, conferir, fora: itensAceitosAlba.length,
+  const abertoNoCorte = naLista.filter(albaAbertoNoCorte), execDepois = abertoNoCorte.filter((it) => !estaEmAberto(it)).length;
+  return { naLista: naLista.length, falta, exec: naLista.length - falta, conferir, abertoNoCorte: abertoNoCorte.length, execDepois, fora: itensAceitosAlba.length,
     numerosLista: corteAlba.lista.length, numerosObra: numerosDaObra.size, em: corteAlba.em, por: corteAlba.por, rev: corteAlba.rev };
 }
 /* ---------- leitura da planilha da Alba: só o número do item ---------- */
@@ -7120,7 +7123,9 @@ async function albaConfirmar(){
   const p = albaPrevia, rev = albaRevisaoMaisNova();
   if (!window.confirm('Aplicar a lista da Alba nesta obra?\n\n' + p.fora.length + ' itens que não estão na lista passam a "Aceito pela Alba" e saem do em aberto, dos fornecedores e da previsão.\n' + (p.falta + p.exec) + ' itens da lista continuam: ' + p.falta + ' em aberto e ' + p.exec + ' já executados pela AW.\n\nNenhum item é apagado e dá para desfazer.')) return;
   const em = new Date().toISOString();
-  const doc = { ativo:true, em, por: usuarioAtual, arq: p.arq, rev, lista: p.numeros, foraIds: p.fora,
+  let antes = null; try{ antes = await store.getDoc('config', 'corte_alba'); }catch(e){}
+  const primeiroEm = [antes && antes.primeiroEm, antes && antes.anterior && antes.anterior.primeiroEm, antes && antes.anterior && antes.anterior.em, antes && antes.ativo && antes.em, em].filter(Boolean).map(String).sort()[0];
+  const doc = { ativo:true, em, primeiroEm, por: usuarioAtual, arq: p.arq, rev, lista: p.numeros, foraIds: p.fora,
     resumo: { numeros: p.numeros.length, achados: p.achados, naoAchados: p.naoAchados.length, daOutraObra: (p.daOutra || []).length, outraObra: p.outraNome || '', semObra: (p.semObra || p.naoAchados).length,
       saiu: (p.saiu || []).length, excluidos: (p.excluidos || []).length, falta: p.falta, exec: p.exec, fora: p.fora.length },
     semObra: p.semObra || p.naoAchados,
@@ -7140,7 +7145,7 @@ async function albaDesfazer(){
   if (!corteAlba || !ehFundador()) return;
   if (!(await garantirUsuario())) return;
   if (!window.confirm('Desfazer o corte da Alba?\n\nOs ' + (corteAlba.foraIds || []).length + ' itens aceitos pela Alba voltam a contar como antes (em aberto, executados ou novos a avaliar). Nenhuma baixa é perdida.')) return;
-  const em = new Date().toISOString(), ant = { em: corteAlba.em, por: corteAlba.por, arq: corteAlba.arq, rev: corteAlba.rev, resumo: corteAlba.resumo };
+  const em = new Date().toISOString(), ant = { em: corteAlba.em, primeiroEm: corteAlba.primeiroEm || null, por: corteAlba.por, arq: corteAlba.arq, rev: corteAlba.rev, resumo: corteAlba.resumo };
   try{
     await store.setDoc('config', 'corte_alba', { ativo:false, desfeitoEm: em, desfeitoPor: usuarioAtual, anterior: ant });
     await store.setDoc('config', 'corte_alba_marca', { em, ativo:false, por: usuarioAtual });
@@ -7190,9 +7195,28 @@ function renderCardAlba(){
   const bd = box.querySelector('#alba-desfazer'); if (bd) bd.addEventListener('click', albaDesfazer);
 }
 /* opções dos filtros de fluxo: só aparecem quando há corte */
+/* A "Alba" da Visão geral olha só o que estava EM ABERTO quando a lista entrou (o que já tinha baixa
+   antes fica de fora). Conta a partir do 1º corte desta obra; se o corte for desfeito e aplicado de novo,
+   vale a data do primeiro (primeiroEm). Quartos aplicou o 1º corte em 18/12/2026 às 16:57 e reaplicou
+   depois, antes de existir o primeiroEm — por isso essa data fica registrada aqui. */
+const ALBA_PRIMEIRO_CORTE = { '': '2026-12-18T19:57:30.017Z' };
+function albaInicio(){
+  if (!corteAlba) return null;
+  return [corteAlba.primeiroEm, corteAlba.em, ALBA_PRIMEIRO_CORTE[OBRA || '']].filter(Boolean).map(String).sort()[0] || null;
+}
+function albaAbertoNoCorte(it){
+  if (!naListaAlba(it) || !pendenteNaIac(it)) return false;
+  const ac = acompanhamento[it.id] || {}, t = albaInicio();
+  if (!t) return estaEmAberto(it);
+  if (ac.awExecEm) return String(ac.awExecEm) >= t;           // baixa dada depois que a lista entrou
+  if (ac.iacOkEm) return String(ac.iacOkEm) >= t;
+  return true;                                                // continua em aberto
+}
 function atualizarOpcoesAlba(){
   const tem = corteAlbaVale();
   document.querySelectorAll('option[data-alba]').forEach((o) => { o.hidden = !tem; o.disabled = !tem; });
+  const o18 = document.querySelector('#filtro-item-progresso option[value="albaExec18"]'), d18 = tem ? albaInicio() : null;
+  if (o18 && d18) o18.textContent = 'Executado AW · ' + new Date(d18).toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit' }) + ' · Alba';
   if (!tem){ ['filtro-item-progresso', 'filtro-progresso'].forEach((id) => { const s = document.getElementById(id); if (s && /^alba/.test(s.value)) s.value = ''; }); }
 }
 
@@ -8814,6 +8838,7 @@ function passaFluxo(it, f){
   if (f === 'faltaFazer') return FALTA_FAZER.some((k) => passaFluxo(it, k));
   if (f === 'albaFalta') return naListaAlba(it) && pendenteNaIac(it) && estaEmAberto(it);
   if (f === 'albaExec') return naListaAlba(it) && !(pendenteNaIac(it) && estaEmAberto(it));
+  if (f === 'albaExec18') return albaAbertoNoCorte(it) && !estaEmAberto(it);   // só a baixa dada depois que a lista entrou
   if (f === 'albaConferir') return naListaAlba(it) && !(pendenteNaIac(it) && estaEmAberto(it)) && naListaConferir(it);
   if (f === 'awExec') return baixaDaAW(it);
   if (f === 'iacOk') return !!(a && a.iacOkEm);
@@ -8836,7 +8861,7 @@ function abrirFiltroMultiplo(){
     ['Falta fazer', ['emAberto', 'novosAvaliar', 'novosAceitos', 'conferirQuarto']],
     ['Não aceitos', ['naoBaixadoIac', 'naFalta', 'naCobrar', 'naoBaixadoSof', 'naFaltaSof', 'naCobrarSof']],
     ['Já concluído', ['awExec', 'iacOk']],
-    ['Lista da Alba', ['albaFalta', 'albaExec']],
+    ['Lista da Alba', ['albaFalta', 'albaExec', 'albaExec18']],
   ];
   const usados = new Set(GRUPOS_FLUXO.flatMap((g) => g[1]));
   const gruposComOutros = GRUPOS_FLUXO.concat([['Outros', fluxos.map((f) => f[0]).filter((v) => !usados.has(v))]]);
@@ -8937,7 +8962,7 @@ function obterItensFiltrados(){
     itens = itens.filter((it) => {
       const a = acompanhamento[it.id];
       if (filtroProgressoSelect === 'faltaFazer') return passaFluxo(it, 'faltaFazer');
-      if (filtroProgressoSelect === 'albaFalta' || filtroProgressoSelect === 'albaExec' || filtroProgressoSelect === 'albaConferir') return passaFluxo(it, filtroProgressoSelect);
+      if (/^alba/.test(filtroProgressoSelect) && filtroProgressoSelect !== 'albaFora') return passaFluxo(it, filtroProgressoSelect);
       if (filtroProgressoSelect === 'albaFora') return true;
       if (filtroProgressoSelect === 'awExec') return baixaDaAW(it); // sem as cópias "a conferir"
       if (filtroProgressoSelect === 'iacOk') return a && a.iacOkEm;
